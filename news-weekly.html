@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <style>
+    @font-face { font-family: Hebrew; src: local("Noto Sans Hebrew"); }
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #06152d; color: #f8fbff; font-family: Hebrew, sans-serif; }
+    main { height: 100%; padding: 125px 80px; display: flex; flex-direction: column; justify-content: space-between; background: radial-gradient(circle at 20% 12%, #164b87 0, transparent 31%), radial-gradient(circle at 80% 78%, #0a8b84 0, transparent 32%), linear-gradient(150deg,#06152d,#0a2140 55%,#071326); }
+    .bar { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #32d4cd; padding-bottom: 30px; font-weight: 800; font-size: 34px; letter-spacing: 1px; }
+    .live { color: #ff5368; direction: ltr; }
+    .number { font-size: 190px; font-weight: 900; color: #32d4cd; line-height: .8; opacity: .9; }
+    .kicker { color: #32d4cd; font-weight: 800; font-size: 42px; margin-bottom: 28px; }
+    h1 { margin: 0; font-size: 82px; line-height: 1.24; font-weight: 900; }
+    p { font-size: 42px; line-height: 1.55; margin: 40px 0 0; color: #d8e6f5; }
+    .footer { border-top: 2px solid rgba(255,255,255,.3); padding-top: 28px; font-size: 28px; color: #9fb8d5; }
+    .date { font-size: 30px; font-weight: 700; }
+    .cover h1 { font-size: 112px; }
+    .cover .subtitle { color:#32d4cd; font-size: 48px; margin-top: 20px; }
+    .cover .footer { border: 0; font-size: 34px; }
+  </style>
+</head>
+<body><main id="slide"></main>
+<script>
+const slides = [
+  {cover:true, kicker:'סיכום חדשות', title:'השבוע שהיה', text:'8–14 בנובמבר 2026', source:'מהדורת וידאו קצרה • חדשות השבוע'},
+  {n:'01', kicker:'ישראל', title:'אייזנקוט קיבל את המנדט להרכבת ממשלה', text:'לאחר בחירות ללא הכרעה, נפתחו מגעים להקמת ממשלה רחבה בישראל.', source:'מקור: Reuters | 8–10 בנובמבר 2026'},
+  {n:'02', kicker:'העולם', title:'רוסיה ואוקראינה קיימו שיחות בתיווך אמריקאי', text:'נציגים נפגשו באבו דאבי; לא דווח על פריצת דרך משמעותית.', source:'מקור: AP | 10–13 בנובמבר 2026'},
+  {n:'03', kicker:'אקלים', title:'פסגת COP31 נפתחה בטורקיה', text:'מנהיגים קראו להאיץ את המעבר לאנרגיה נקייה על רקע משבר האקלים.', source:'מקור: Reuters | 8–9 בנובמבר 2026'},
+  {cover:true, kicker:'נשארים מעודכנים', title:'כל הכותרות, במקום אחד', text:'חדשות מהארץ ומהעולם — מדי יום', source:'המידע מבוסס על דיווחי Reuters ו־AP'}
+];
+const index = Math.min(Math.max(Number(new URLSearchParams(location.search).get('slide')) || 0, 0), slides.length - 1);
+const item = slides[index];
+document.querySelector('#slide').className = item.cover ? 'cover' : '';
+document.querySelector('#slide').innerHTML = `
+  <header class="bar"><span>חדשות השבוע</span><span class="live">● WEEKLY</span></header>
+  <section>${item.n ? `<div class="number">${item.n}</div>` : ''}<div class="kicker">${item.kicker}</div><h1>${item.title}</h1><p class="${item.cover ? 'subtitle' : ''}">${item.text}</p></section>
+  <footer class="footer">${item.source}<br><span class="date">עודכן: 15 בנובמבר 2026</span></footer>`;
+</script></body></html>

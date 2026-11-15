@@ -190,6 +190,14 @@ function ytDlpBin() {
   return 'yt-dlp';
 }
 
+/* ---------- פרוקסי אופציונלי ל-yt-dlp (נדרש כשה-IP של השרת חסום ע"י יוטיוב) ---------- */
+function ytDlpProxy() {
+  const raw = String(process.env.YTDLP_PROXY || '').trim();
+  if (!raw || raw === '0' || raw === 'off') return [];
+  const url = raw === '1' || raw === 'warp' ? 'socks5h://127.0.0.1:40000' : raw;
+  return ['--proxy', url];
+}
+
 export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ytdl-'));
   try {
@@ -198,7 +206,7 @@ export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', videoUrl],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), videoUrl],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -207,7 +215,7 @@ export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
     await execFileAsync(
       ytDlpBin(),
       [
-        '-x', '--audio-format', 'mp3', '--audio-quality', '128K',
+        '-x', '--audio-format', 'mp3', '--audio-quality', '128K', ...ytDlpProxy(),
         '--no-playlist', '--max-filesize', `${maxMB}M`,
         '--no-warnings', '--retries', '3', '--fragment-retries', '3',
         '--socket-timeout', '30',
@@ -234,7 +242,7 @@ export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', videoUrl],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), videoUrl],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -250,6 +258,7 @@ export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
           ytDlpBin(),
           [
             '-f', `bv*[height<=${h}]+ba/b[height<=${h}]`,
+            ...ytDlpProxy(),
             '--merge-output-format', 'mp4',
             '--no-playlist', '--max-filesize', `${maxMB}M`,
             '--no-warnings', '--retries', '3', '--fragment-retries', '3',
@@ -313,7 +322,7 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', url],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), url],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -335,6 +344,7 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
           ytDlpBin(),
           [
             ...attempts[a],
+            ...ytDlpProxy(),
             '--merge-output-format', 'mp4',
             '--no-playlist', '--max-filesize', `${maxMB}M`,
             '--no-warnings', '--retries', '2', '--fragment-retries', '2',
@@ -467,7 +477,7 @@ export async function resolveMediaUrls(videoUrl) {
   try {
     const { stdout } = await execFileAsync(
       ytDlpBin(),
-      ['-g', '-f', 'b[height<=720][ext=mp4]/b[height<=720]/b', '--no-playlist', '--no-warnings', '--socket-timeout', '20', url],
+      ['-g', '-f', 'b[height<=720][ext=mp4]/b[height<=720]/b', '--no-playlist', '--no-warnings', '--socket-timeout', '20', ...ytDlpProxy(), url],
       { timeout: 90000, maxBuffer: 4 * 1024 * 1024 }
     );
     return String(stdout || '').split('\n').map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s));

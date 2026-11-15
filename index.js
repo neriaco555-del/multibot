@@ -1626,6 +1626,7 @@ const mgmtGroupList = new Map(); // 👑 רשימת קבוצות אחרונה ל
 const tcPending = new Map(); // 🔍 התחברות Truecaller ממתינה ל-OTP (remoteJid -> {phone, loginJson, at})
 const mePending = new Map(); // 📇 חיבור Me ממתין לקוד (remoteJid -> {phone, at})
 const dmLockAt = new Map(); // 🔒 מתי נשלחה תשובת "רק בקבוצות" לאחרונה לכל צ'אט פרטי (נגד ספאם)
+const naLogAt = new Map(); // 🚫 לוג חד-פעמי לקבוצות לא מורשות (לזיהוי קבוצה חסרה)
 const reactAt = new Map(); // 😀 מתי הגיב באימוג'י לאחרונה לכל קבוצה (שלא יציף)
 const lidPnMap = new Map(); // 👀 LID -> ספרות טלפון בינלאומיות (מיפוי מצטבר)
 const LIDMAP_PATH = new URL('./lid-map.json', import.meta.url);
@@ -2238,7 +2239,8 @@ async function maybeUpdateYtDlp() {
   try {
     const { execFile } = await import('node:child_process');
     const { promisify } = await import('node:util');
-    await promisify(execFile)('/home/cohen/.local/bin/yt-dlp', ['--update-to', 'stable'], { timeout: 120000 });
+    const ytdlp = [`${os.homedir()}/.local/bin/yt-dlp`, '/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp'].find((p) => fs.existsSync(p)) || 'yt-dlp';
+    await promisify(execFile)(ytdlp, ['--update-to', 'stable'], { timeout: 120000 });
     console.log('yt-dlp עודכן ✅');
   } catch (e) {
     console.warn('yt-dlp update:', e.message?.slice(0, 100));
@@ -3314,7 +3316,17 @@ async function handleChatMessage(sock, botJid, msg) {
           if (!/(@s\.whatsapp\.net|@lid)$/.test(remoteJid)) return;
           // 🎉 חינמי לגמרי — צ'אט פרטי פתוח לכולם, בלי שער מנויים
         }
-        if (!isGroupAllowed(remoteJid, isGroup) && remoteJid !== (config.MGMT_GROUP || '')) return;
+        if (!isGroupAllowed(remoteJid, isGroup) && remoteJid !== (config.MGMT_GROUP || '')) {
+          try {
+            const _sub = String(gdata(remoteJid).subject || '');
+            const _k = String(remoteJid);
+            if (Date.now() - (naLogAt.get(_k) || 0) > 5 * 60 * 1000) {
+              naLogAt.set(_k, Date.now());
+              console.log(`🚫 group not allowed: ${remoteJid} | ${_sub}`);
+            }
+          } catch {}
+          return;
+        }
         const prefix = config.BOT_PREFIX;
 
         const rawText = getTextMessage(msg);
