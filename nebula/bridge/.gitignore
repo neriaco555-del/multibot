@@ -1,5 +1,0 @@
-.env
-auth/
-media/
-node_modules/
-*.log

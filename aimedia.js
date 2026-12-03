@@ -191,11 +191,15 @@ function ytDlpBin() {
 }
 
 /* ---------- פרוקסי אופציונלי ל-yt-dlp (נדרש כשה-IP של השרת חסום ע"י יוטיוב) ---------- */
-function ytDlpProxy() {
+export function ytDlpProxy(withCookies = true) {
+  const out = [];
+  // 🍪 עוגיות יוטיוב (עוקף "Sign in to confirm you're not a bot" בשרת): yt-cookies.txt בתיקיית הבוט או YTDLP_COOKIES
+  const ck = process.env.YTDLP_COOKIES || new URL('./yt-cookies.txt', import.meta.url).pathname;
+  try { if (withCookies && fs.existsSync(ck)) out.push('--cookies', ck, '--js-runtimes', 'node', '--remote-components', 'ejs:github'); } catch {}
   const raw = String(process.env.YTDLP_PROXY || '').trim();
-  if (!raw || raw === '0' || raw === 'off') return [];
+  if (!raw || raw === '0' || raw === 'off') return out;
   const url = raw === '1' || raw === 'warp' ? 'socks5h://127.0.0.1:40000' : raw;
-  return ['--proxy', url];
+  return [...out, '--proxy', url];
 }
 
 export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
@@ -295,6 +299,12 @@ export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
     fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+/* שגיאת yt-dlp קריאה: שורת ERROR מה-stderr במקום שורת הפקודה הארוכה */
+function ytErrMsg(e) {
+  const m = String((e && e.stderr) || '').split('\n').map((l) => l.trim()).filter((l) => /^ERROR:/i.test(l)).pop();
+  return m ? m.replace(/^ERROR:\s*(\[[^\]]*\]\s*)?/i, '').slice(0, 160) : String((e && e.message) || 'DOWNLOAD_FAILED').slice(0, 160);
+}
+
 /* ---------- הורדת וידאו מכל אתר/קישור ש-yt-dlp תומך בו ---------- */
 export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
   const url = String(videoUrl || '').trim();
@@ -336,15 +346,17 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
       ['-f', 'b'],
     ];
     let lastErr = new Error('DOWNLOAD_FAILED');
-    for (let a = 0; a < attempts.length; a++) {
-      const sub = path.join(dir, `a${a}`);
+    // מעבר ראשון עם עוגיות (אם קיימות); אם הכול נכשל — מעבר שני בלי עוגיות/רכיבים חיצוניים
+    const passes = ytDlpProxy(true).length !== ytDlpProxy(false).length ? [true, false] : [true];
+    for (const withCookies of passes) for (let a = 0; a < attempts.length; a++) {
+      const sub = path.join(dir, `${withCookies ? 'c' : 'n'}${a}`);
       await fs.promises.mkdir(sub, { recursive: true });
       try {
         await execFileAsync(
           ytDlpBin(),
           [
             ...attempts[a],
-            ...ytDlpProxy(),
+            ...ytDlpProxy(withCookies),
             '--merge-output-format', 'mp4',
             '--no-playlist', '--max-filesize', `${maxMB}M`,
             '--no-warnings', '--retries', '2', '--fragment-retries', '2',
@@ -382,7 +394,7 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
         if (buf.length > maxMB * 1024 * 1024) throw new Error('TOO_BIG');
         return { buffer: buf, title: title.slice(0, 80), mime: 'video/mp4' };
       } catch (e) {
-        lastErr = e;
+        lastErr = new Error(ytErrMsg(e));
       }
     }
     throw lastErr;
