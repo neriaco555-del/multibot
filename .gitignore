@@ -58,3 +58,10 @@ ads-config.json
 ads-state.json
 tag-broadcast.json
 movies.json.bak
+tg-bridge.json
+tg-routes.json
+
+archive-group.json
+archive-messages.jsonl
+auth_info.lock
+dl-tmp/
