@@ -7,6 +7,7 @@
  * - הורדת אודיו מיוטיוב (best-effort + קישור גיבוי)
  * - וידאו AI (דורש מפתח Pollinations)
  */
+import { tgDownload } from './tgbridge.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -191,20 +192,21 @@ function ytDlpBin() {
 }
 
 /* ---------- פרוקסי אופציונלי ל-yt-dlp (נדרש כשה-IP של השרת חסום ע"י יוטיוב) ---------- */
-export function ytDlpProxy(withCookies = true) {
+export function ytDlpProxy(withCookies = true, forceClients = true) {
   const out = [];
   // 🍪 עוגיות יוטיוב (עוקף "Sign in to confirm you're not a bot" בשרת): yt-cookies.txt בתיקיית הבוט או YTDLP_COOKIES
   const ck = process.env.YTDLP_COOKIES || new URL('./yt-cookies.txt', import.meta.url).pathname;
   try { if (withCookies && fs.existsSync(ck)) out.push('--cookies', ck, '--js-runtimes', 'node', '--remote-components', 'ejs:github'); } catch {}
   // 🎯 קליינטים שיוטיוב לא חוסמת מ-IP של שרת (בלי עוגיות/התחברות) — נבדק בשרת: web_embedded / tv_simply / android_sdkless
-  out.push('--extractor-args', 'youtube:player_client=web_embedded,tv_simply,android_sdkless,web_music');
+  // forceClients=false → ברירת המחדל של yt-dlp (עובד ממחשב ביתי; הרשימה הכופה שוברת שם)
+  if (forceClients) out.push('--extractor-args', 'youtube:player_client=web_embedded,tv_simply,android_sdkless,web_music');
   const raw = String(process.env.YTDLP_PROXY || '').trim();
   if (!raw || raw === '0' || raw === 'off') return out;
   const url = raw === '1' || raw === 'warp' ? 'socks5h://127.0.0.1:40000' : raw;
   return [...out, '--proxy', url];
 }
 
-export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
+async function ytAudioViaYtDlp(videoUrl, maxMB = 30) {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ytdl-'));
   try {
     // 1. כותרת בלבד (מהיר, בלי הורדה)
@@ -212,7 +214,7 @@ export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), videoUrl],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(true, false), videoUrl],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -248,7 +250,7 @@ export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), videoUrl],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(true, false), videoUrl],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -256,15 +258,15 @@ export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
     // 2. הורדה פרוגרסיבית: 720p, ואם גדול מדי — 480p, ואז 360p.
     // פורמט מכריח וידאו (בלי /b סופי שעלול לבחור אודיו-בלבד!) + אימות עם ffprobe.
     let lastErr = new Error('NO_VIDEO');
-    for (const h of [720, 480, 360]) {
-      const sub = path.join(dir, `h${h}`);
+    for (const forced of [false, true]) for (const h of [720, 480, 360]) {
+      const sub = path.join(dir, `${forced ? 'f' : 'd'}h${h}`);
       await fs.promises.mkdir(sub, { recursive: true });
       try {
         await execFileAsync(
           ytDlpBin(),
           [
             '-f', `bv*[height<=${h}]+ba/b[height<=${h}]`,
-            ...ytDlpProxy(),
+            ...ytDlpProxy(true, forced),
             '--merge-output-format', 'mp4',
             '--no-playlist', '--max-filesize', `${maxMB}M`,
             '--no-warnings', '--retries', '3', '--fragment-retries', '3',
@@ -308,7 +310,7 @@ function ytErrMsg(e) {
 }
 
 /* ---------- הורדת וידאו מכל אתר/קישור ש-yt-dlp תומך בו ---------- */
-export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
+async function videoViaYtDlp(videoUrl, maxMB = 15) {
   const url = String(videoUrl || '').trim();
   if (!/^https?:\/\//i.test(url)) throw new Error('BAD_URL');
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
@@ -334,7 +336,7 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
     try {
       const meta = await execFileAsync(
         ytDlpBin(),
-        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(), url],
+        ['--skip-download', '--no-playlist', '--no-warnings', '--print', '%(title)s', ...ytDlpProxy(true, false), url],
         { timeout: 60000, maxBuffer: 1024 * 1024 }
       );
       title = (meta.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || title;
@@ -350,15 +352,15 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
     let lastErr = new Error('DOWNLOAD_FAILED');
     // מעבר ראשון עם עוגיות (אם קיימות); אם הכול נכשל — מעבר שני בלי עוגיות/רכיבים חיצוניים
     const passes = ytDlpProxy(true).length !== ytDlpProxy(false).length ? [true, false] : [true];
-    for (const withCookies of passes) for (let a = 0; a < attempts.length; a++) {
-      const sub = path.join(dir, `${withCookies ? 'c' : 'n'}${a}`);
+    for (const forced of [false, true]) for (const withCookies of passes) for (let a = 0; a < attempts.length; a++) {
+      const sub = path.join(dir, `${forced ? 'f' : 'd'}${withCookies ? 'c' : 'n'}${a}`);
       await fs.promises.mkdir(sub, { recursive: true });
       try {
         await execFileAsync(
           ytDlpBin(),
           [
             ...attempts[a],
-            ...ytDlpProxy(withCookies),
+            ...ytDlpProxy(withCookies, forced),
             '--merge-output-format', 'mp4',
             '--no-playlist', '--max-filesize', `${maxMB}M`,
             '--no-warnings', '--retries', '2', '--fragment-retries', '2',
@@ -506,4 +508,21 @@ export const VIDEO_KEY_HELP =
 export async function generateVideo() {
   if (!config.POLLINATIONS_API_KEY) throw new Error('NO_KEY');
   throw new Error('VIDEO_NOT_WIRED');
+}
+
+/* ---------- יוטיוב: קודם בוטי הורדה בטלגרם (החשבון האישי המחובר; yt-dlp חסום מה-IP של השרת), ו-yt-dlp כגיבוי ---------- */
+const isYT = (u) => /(?:youtube\.com|youtu\.be)\//i.test(String(u || ''));
+export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
+  if (isYT(videoUrl)) {
+    try { return await tgDownload(videoUrl, { audio: true, maxMB }); }
+    catch (e) { console.warn('🤖 טלגרם (שיר) נכשל, עובר ל-yt-dlp:', String(e?.message || '').slice(0, 80)); }
+  }
+  return ytAudioViaYtDlp(videoUrl, maxMB);
+}
+export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
+  if (isYT(videoUrl)) {
+    try { return await tgDownload(videoUrl, { audio: false, maxMB }); }
+    catch (e) { console.warn('🤖 טלגרם (וידאו) נכשל, עובר ל-yt-dlp:', String(e?.message || '').slice(0, 80)); }
+  }
+  return videoViaYtDlp(videoUrl, maxMB);
 }
