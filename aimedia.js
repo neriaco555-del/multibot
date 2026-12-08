@@ -196,6 +196,8 @@ export function ytDlpProxy(withCookies = true) {
   // 🍪 עוגיות יוטיוב (עוקף "Sign in to confirm you're not a bot" בשרת): yt-cookies.txt בתיקיית הבוט או YTDLP_COOKIES
   const ck = process.env.YTDLP_COOKIES || new URL('./yt-cookies.txt', import.meta.url).pathname;
   try { if (withCookies && fs.existsSync(ck)) out.push('--cookies', ck, '--js-runtimes', 'node', '--remote-components', 'ejs:github'); } catch {}
+  // 🎯 קליינטים שיוטיוב לא חוסמת מ-IP של שרת (בלי עוגיות/התחברות) — נבדק בשרת: web_embedded / tv_simply / android_sdkless
+  out.push('--extractor-args', 'youtube:player_client=web_embedded,tv_simply,android_sdkless,web_music');
   const raw = String(process.env.YTDLP_PROXY || '').trim();
   if (!raw || raw === '0' || raw === 'off') return out;
   const url = raw === '1' || raw === 'warp' ? 'socks5h://127.0.0.1:40000' : raw;

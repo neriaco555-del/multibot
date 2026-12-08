@@ -209,6 +209,8 @@ async function downloadToFile(m) {
   // /tmp הוא tmpfs (זיכרון, ~7GB) — קבצים של כמה GB נשמרים בדיסק
   const dlDir = fileURLToPath(new URL('./dl-tmp/', import.meta.url));
   fs.mkdirSync(dlDir, { recursive: true });
+  // שאריות מהורדה שנקטעה (קריסה/הפעלה מחדש) — מנקים כל מה שישן משעה
+  for (const f of fs.readdirSync(dlDir)) { const fp = path.join(dlDir, f); try { if (Date.now() - fs.statSync(fp).mtimeMs > 3600e3) fs.rmSync(fp, { force: true }); } catch {} }
   const tmp = path.join(dlDir, `tgdl-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const fh = await fs.promises.open(tmp, 'w');
   const t0 = Date.now();
@@ -295,6 +297,7 @@ async function relayBig(send, head, caption, m) {
       if (step.mb) {
         if (size <= step.mb * CHUNK) continue;   // כבר קטן מהחלק — השלב מיותר
         ({ parts, ext } = await splitFile(tmp, size, step.mb)); own = true;
+        if (step === LADDER[LADDER.length - 1]) fs.promises.rm(tmp, { force: true }).catch(() => {});  // אין שלב נוסף — המקור כבר לא נחוץ
       } else if (size > WHOLE_DOC_MAX) continue;
       if (parts.length > 1) await send({ text: `${head}\n✂️ הסרטון גדול — שולח ב-${parts.length} חלקים` });
       let sent = 0;
