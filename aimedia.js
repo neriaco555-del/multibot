@@ -511,7 +511,7 @@ export async function generateVideo() {
 }
 
 /* ---------- יוטיוב: קודם בוטי הורדה בטלגרם (החשבון האישי המחובר; yt-dlp חסום מה-IP של השרת), ו-yt-dlp כגיבוי ---------- */
-const isYT = (u) => /(?:youtube\.com|youtu\.be)\//i.test(String(u || ''));
+const isYT = (u) => /(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com)\//i.test(String(u || ''));   // קישורים שבוטי הטלגרם תומכים בהם
 export async function downloadYouTubeAudio(videoUrl, maxMB = 30) {
   if (isYT(videoUrl)) {
     try { return await tgDownload(videoUrl, { audio: true, maxMB }); }

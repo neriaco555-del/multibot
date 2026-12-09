@@ -431,29 +431,22 @@ export async function forwardGroupToBots(sock, msg) {
 // מחכים לקובץ שהבוט מחזיר (ולוחצים על כפתור איכות/פורמט אם יש) ומורידים אותו.
 // בוטי הורדה שנבדקו בפועל (חינמיים, בלי פרסומות/מנוי). וידאו: fastsaver_bot ו-YTBMusBot/MooMusicBot מציעים כפתורי איכות; שירים: ytbaudiobot מחזיר ישר קובץ.
 const list = (v, d) => String(v || d).split(',').map((x) => x.trim().replace(/^@/, '')).filter(Boolean);
-const DL_BOTS = (audio) => (audio
-  ? list(process.env.TG_DL_BOTS_AUDIO, 'ytbaudiobot,TubeLoadBot,YTBMusBot,fastsaver_bot')
-  : list(process.env.TG_DL_BOTS_VIDEO, 'fastsaver_bot,YTBMusBot'));
+const DL_BOTS = (audio, url = '') => (/youtube\.com|youtu\.be/i.test(url)
+  ? (audio
+    ? list(process.env.TG_DL_BOTS_AUDIO, 'ytbaudiobot,TubeLoadBot,YTBMusBot,fastsaver_bot')
+    : list(process.env.TG_DL_BOTS_VIDEO, 'fastsaver_bot,YTBMusBot'))
+  : list(process.env.TG_DL_BOTS_OTHER, 'TIKTOKDOWNLOADROBOT,fastsaver_bot'));   // טיקטוק/אינסטגרם/ועוד
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function fetchFromBot(bot, url, audio, maxBytes, timeoutMs) {
   const ent = await client.getEntity(bot);
   const sent = await client.sendMessage(ent, { message: url });
-  const prefs = audio ? [/mp3|audio|🎵|🎧|🔉|m4a/i] : [/480p/, /360p/, /720p/, /240p/, /1080p/, /mp4|video|🎬|📹/i];
+  const prefs = audio ? [/mp3|audio|🎵|🎧|🎶|🔉|m4a/i] : [/480p/, /360p/, /720p/, /240p/, /1080p/, /mp4|video|🎬|📹/i];
   const FAIL = /не удалось|ошибк|failed|unable|couldn.?t|can.?t|error|too (big|large)|שגיאה|נכשל/i;
-  let menu = null, next = 0, failSeen = 0;
+  // כפתור עם גודל ("720p · 18.1MB") שחורג מהמגבלה — מדלגים
+  const fits = (b) => { const mb = /([\d.]+)\s*MB/i.test(b.text || '') ? Number(/([\d.]+)\s*MB/i.exec(b.text)[1]) : 0; return !mb || mb * 1048576 <= maxBytes; };
+  let menuId = null, next = 0, failSeen = 0, clickedAt = 0;
   const t0 = Date.now();
-  const clickNext = async () => {  // לוחצים על האיכות/פורמט הבא שעוד לא נוסה (לא על פרסומת/פרימיום)
-    const btns = (menu?.buttons || []).flat();
-    while (next < prefs.length) {
-      // כפתור עם גודל ("720p · 18.1MB") שחורג מהמגבלה — מדלגים
-      const fits = (b) => { const mb = /([\d.]+)\s*MB/i.exec(b.text || ''); return !mb || Number(mb[1]) * 1048576 <= maxBytes; };
-      const pick = btns.find((b) => prefs[next].test(b.text || '') && fits(b));
-      next++;
-      if (pick) { await pick.click({}).catch(() => {}); return true; }
-    }
-    return false;
-  };
   while (Date.now() - t0 < timeoutMs) {
     await sleep(2500);
     const msgs = (await client.getMessages(ent, { limit: 10, minId: sent.id })).filter((m) => !m.out).reverse();
@@ -461,20 +454,31 @@ async function fetchFromBot(bot, url, audio, maxBytes, timeoutMs) {
     for (const m of msgs) {
       const mime = String(m.document?.mimeType || '');
       if (m.document && /^(video|audio)\//.test(mime)) {
-        if (audio && mime.startsWith('video/')) continue;
+        if (audio ? mime.startsWith('video/') : mime.startsWith('audio/')) continue;   // מחפשים את הסוג המבוקש (בוטים מחזירים לפעמים וידאו+אודיו)
         if (Number(m.document.size) > maxBytes) throw new Error('TOO_BIG');
         const buffer = await client.downloadMedia(m, {});
         if (!buffer || buffer.length < 10000) throw new Error('EMPTY_FILE');
         let title = String(m.file?.name || m.message || '').replace(/\.[^.]+$/, '').split('\n')[0].slice(0, 80);
-        if (!title || /^[0-9a-f-]{20,}$/i.test(title)) title = audio ? 'song' : 'video';  // שם קובץ אקראי (UUID) לא שימושי
+        if (!title || /^[0-9a-f-]{20,}$/i.test(title) || /^[\u200b\s]*📥?\s*@\w+bot$/i.test(title)) title = audio ? 'song' : 'video';  // שם אקראי / חתימת הבוט — לא שימושי
         return { buffer, title, mime };
       }
-      if ((m.buttons || []).flat().length && !menu) { menu = m; if (!(await clickNext())) throw new Error('NO_FORMAT'); }
-      else if (!m.document && FAIL.test(m.message || '') && !(m.buttons || []).flat().length) fails++;
+      // בוט שדורש הרשמה לערוצים כדי להוריד — לא משתמשים בו (עוברים מיד לבוט הבא)
+      if (!m.document && /subscribe|подпиш|obuna|הירשם לערוצ|join (our|the) channel/i.test(m.message || '')) throw new Error('GATED');
+      const btns = (m.buttons || []).flat();
+      if (btns.length && (menuId === null || menuId === m.id)) {
+        menuId = m.id;
+        // הכפתורים מתעדכנים (עריכה) — "⏳" = עדיין מכין; לוחצים רק על כפתור מוכן, ובכל קריאה רואים את הגרסה העדכנית
+        if (Date.now() - clickedAt > 20000 || !clickedAt) {
+          let pick = null;
+          for (let i = next; i < prefs.length && !pick; i++) pick = btns.find((b) => prefs[i].test(b.text || '') && fits(b) && !/⏳/.test(b.text || ''));
+          if (pick) { clickedAt = Date.now(); next = prefs.findIndex((r) => r.test(pick.text || '')) + 1; await pick.click({}).catch(() => {}); }
+          else if (!btns.some((b) => /⏳/.test(b.text || '')) && !clickedAt) throw new Error('NO_FORMAT');
+        }
+      } else if (!m.document && FAIL.test(m.message || '') && !btns.length) fails++;
     }
     if (fails > failSeen) {   // הבוט דיווח שההורדה נכשלה — מנסים איכות אחרת, ואם אין עוד — עוברים לבוט הבא
-      failSeen = fails;
-      if (!(await clickNext())) throw new Error('BOT_FAILED');
+      failSeen = fails; clickedAt = 0;
+      if (next >= prefs.length) throw new Error('BOT_FAILED');
     }
   }
   throw new Error('TIMEOUT');
@@ -483,7 +487,7 @@ async function fetchFromBot(bot, url, audio, maxBytes, timeoutMs) {
 export async function tgDownload(url, { audio = false, maxMB = 50, timeoutMs = audio ? 45000 : 120000 } = {}) {
   if (!client) throw new Error('TG_NOT_CONNECTED');
   let last = new Error('NO_BOTS');
-  for (const bot of DL_BOTS(audio)) {
+  for (const bot of DL_BOTS(audio, url)) {
     try { return await fetchFromBot(bot, url, audio, maxMB * 1024 * 1024, timeoutMs); }
     catch (e) { last = e; console.warn(`🤖 בוט הורדה @${bot} נכשל:`, String(e?.message || '').slice(0, 80)); }
   }
