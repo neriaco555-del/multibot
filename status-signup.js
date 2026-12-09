@@ -103,8 +103,8 @@ export async function handleStatusSignup(sock, msg) {
         const tmp = new URL('./assets/status-sticker.tmp', import.meta.url);
         fs.writeFileSync(tmp, buf); fs.renameSync(tmp, STICKER);
         console.log(`📝 סטיקר הרישום עודכן (${buf.length}B)`);
-        say(sock, rj, { text: 'הסטיקר נשמר ✅ מעכשיו הוא יישלח אחרי כל רישום לסטטוס' });
         say(sock, rj, { sticker: buf });
+        say(sock, rj, { text: 'הסטיקר נשמר ✅ מעכשיו הוא יישלח אחרי כל רישום לסטטוס' });
       } catch (e) { console.warn('📝 סטיקר: שמירה נכשלה:', String(e?.message || '').slice(0, 80)); say(sock, rj, { text: 'לא הצלחתי לשמור את הסטיקר, נסה לשלוח שוב' }); }
     }
     return;
@@ -140,8 +140,8 @@ export async function handleStatusSignup(sock, msg) {
     if (!d.subs[pn] && Object.keys(d.subs).length >= MAX_SUBS) return;
     delete d.blocked[pn]; d.subs[pn] = { at: now, name }; saveSubs(d);
     console.log(`📝 נרשם לסטטוס: ${name} ${pn}`);
-    say(sock, rj, { text: menuText(name, cfg.perDay) });
-    say(sock, rj, { sticker: fs.readFileSync(STICKER) });                   // סטיקר "שלחתי עכשיו לבוט בפרטי"
+    say(sock, rj, { sticker: fs.readFileSync(STICKER) });                   // קודם הסטיקר, ואחריו התפריט (בלי הודעה לפני הסטיקר)
+    say(sock, rj, { text: menuText(name, cfg.perDay) });                   // סטיקר "שלחתי עכשיו לבוט בפרטי"
     return;
   }
 
@@ -150,8 +150,8 @@ export async function handleStatusSignup(sock, msg) {
   if (d.subs[pn]) {                                                         // כבר רשום — תפריט, לכל היותר פעם ב-6 שעות
     if (now - (menuAt.get(rj) || 0) < MENU_COOLDOWN) return;
     menuAt.set(rj, now);
-    say(sock, rj, { text: menuText(d.subs[pn].name || 'חבר', cfg.perDay) });
     say(sock, rj, { sticker: fs.readFileSync(STICKER) });
+    say(sock, rj, { text: menuText(d.subs[pn].name || 'חבר', cfg.perDay) });
     return;
   }
   if ((cooldown.get(rj) || 0) > now) return;                                // כבר שאלנו לאחרונה
