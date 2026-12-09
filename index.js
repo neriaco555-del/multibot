@@ -43,6 +43,7 @@ import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, 
 import { hasBlockedLink, hasCurse, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
+import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, buildTable, renderTablePng, tableToText } from './assistant.js';
 import { isArchiveGroup, syncArchiveGroups, archiveMessage } from './archive.js';
 import { attachStatusAudience, startStatuses } from './statuses.js';
 import { handleStatusSignup } from './status-signup.js';
@@ -1621,7 +1622,7 @@ const WORD2FEAT = {
   'מזג': 'info', 'חדשות': 'info', 'news': 'info', 'דולר': 'info', 'ביטקוין': 'info', 'שבת': 'info', 'מניה': 'info', 'stock': 'info', 'מדד': 'info', 'מדדים': 'info', 'קצר': 'info', 'רעידת-אדמה': 'info', 'זיהום-אוויר': 'info', 'תרגם': 'info', 'תרגום': 'info',
   'qr': 'qr', 'ברקוד': 'qr', 'קיואר': 'qr',
   'טריוויה': 'games', 'איקס-עיגול': 'games', 'xo': 'games', 'מילים-מעורבבות': 'games', 'scramble': 'games', 'אמת-או-חובה': 'games', 'truth': 'games', 'מלחמת-משפטים': 'games', 'battle': 'games', 'משפט': 'games', 'טופ': 'games', 'נקודות': 'games',
-  'בדיחה': 'fun', 'חידה': 'fun', 'עובדה': 'fun', 'מוטיבציה': 'fun', 'סיפור': 'fun', 'מתכון': 'fun', 'אימון': 'fun', 'טיפ': 'fun', 'ברכה': 'fun', 'אימייל': 'fun', 'מייל': 'fun', 'שכתוב': 'fun', 'נסח': 'fun', 'קוד': 'fun', 'תכנת': 'fun', 'רעיון': 'fun', 'חלום': 'fun', 'פירוש-חלום': 'fun', 'מזל': 'fun', 'הורוסקופ': 'fun', 'מילון': 'fun', 'פירוש': 'fun', 'מדינה': 'fun', 'קוביה': 'fun', 'מטבע': 'fun', 'בחר': 'fun', 'הגרלה': 'fun', 'סיסמה': 'fun', 'מספר': 'fun', 'צבע': 'fun', 'תאריך': 'fun', 'שעה': 'fun', 'עד': 'fun', 'כלב': 'fun', 'חתול': 'fun', 'שועל': 'fun',
+  'טבלה': 'fun', 'בדיחה': 'fun', 'חידה': 'fun', 'עובדה': 'fun', 'מוטיבציה': 'fun', 'סיפור': 'fun', 'מתכון': 'fun', 'אימון': 'fun', 'טיפ': 'fun', 'ברכה': 'fun', 'אימייל': 'fun', 'מייל': 'fun', 'שכתוב': 'fun', 'נסח': 'fun', 'קוד': 'fun', 'תכנת': 'fun', 'רעיון': 'fun', 'חלום': 'fun', 'פירוש-חלום': 'fun', 'מזל': 'fun', 'הורוסקופ': 'fun', 'מילון': 'fun', 'פירוש': 'fun', 'מדינה': 'fun', 'קוביה': 'fun', 'מטבע': 'fun', 'בחר': 'fun', 'הגרלה': 'fun', 'סיסמה': 'fun', 'מספר': 'fun', 'צבע': 'fun', 'תאריך': 'fun', 'שעה': 'fun', 'עד': 'fun', 'כלב': 'fun', 'חתול': 'fun', 'שועל': 'fun',
   'רקע': 'bg', 'רקעים': 'bg', 'רשימת-רקעים': 'bg', 'טפט': 'bg', 'טפטים': 'bg', 'wallpaper': 'bg',
   'תמונת-פרופיל': 'fun', 'תמונה-פרופיל': 'fun', 'פרופיל': 'fun', 'pp': 'fun', 'avatar': 'fun',
   'קנה': 'shop', 'קניות': 'shop', 'קנייה': 'shop', 'קני': 'shop', 'aliexpress': 'shop', 'ali': 'shop',
@@ -3021,6 +3022,17 @@ async function handleChatMessage(sock, botJid, msg) {
         } else if (isGroup && isChatGroup(remoteJid) && !msg.key.fromMe) {
           // 💬 קבוצת צ'אט חופשי: עונה לכל הודעה עם טקסט אמיתי (לא רק אימוג'י/מספרים)
           if (!/\p{L}/u.test(text) || text.length < 2) return;
+        } else if (isGroup && isAssistantGroup(remoteJid) && !msg.key.fromMe && !mentioned && !hasImage && !isReplyToBot(msg)) {
+          // 🧠 קבוצת עוזר AI: הורדות אוטומטיות; בשאר — רק כשפונים אליו (שם / המשך שיחה), בלי !
+          const gate = await assistantGate({
+            jid: remoteJid,
+            sender: msg.key.participant || remoteJid,
+            text,
+            getThread: getThreadContext,
+          });
+          if (!gate) return;
+          console.log(`🧠 עוזר (${gate.auto}) ב-${remoteJid}: "${gate.text.slice(0, 50)}"`);
+          text = gate.text;
         } else if (isGroup && !mentioned && !hasImage && !isReplyToBot(msg)) {
           // חריג: הבעלים מהחשבון עצמו כותב "אמור ..." בקבוצת הניסוי — עובר גם בלי !
           if (msg.key.fromMe && remoteJid === TEST_GROUP_JID && /^אמור[\s-]+/i.test(text)) {
@@ -3028,6 +3040,10 @@ async function handleChatMessage(sock, botJid, msg) {
           } else if (!parseSunoRequest(text.replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').trim())) {
             return; // לא להספים קבוצות — המשך שיחה רק בתשובה להודעת הבוט
           }
+        }
+        // תיוג/reply בקבוצת עוזר = פנייה: ממשיכים לדבר איתו כמה דקות בלי תיוג חוזר
+        if (isGroup && isAssistantGroup(remoteJid) && (mentioned || isReplyToBot(msg))) {
+          markEngaged(remoteJid, msg.key.participant || remoteJid);
         }
         // הסר תיוג @בוט / קריאת שם מהטקסט אם יש + תווים בלתי-נראים (וואטסאפ מוסיפה סימני כיווניות)
         text = text.replace(/@\d+/g, '').replace(/מולטי[\s-]?בוט/gi, '').replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').replace(/[\u05be\u2013\u2014]/g, '-').trim();
@@ -4842,6 +4858,54 @@ async function handleChatMessage(sock, botJid, msg) {
           }
         }
 
+
+        // --- 🧠 ניהול מצב עוזר AI לקבוצה (בעלים / מנהל קבוצה) ---
+        if (isGroup) {
+          const am = text.match(/^עוזר-(הפעל|כבה|מצב)$/);
+          if (am) {
+            const sender = msg.key.participant || remoteJid;
+            if (am[1] === 'מצב') {
+              await sock.sendMessage(remoteJid, { text: isAssistantGroup(remoteJid) ? '🧠 מצב עוזר AI *פעיל* בקבוצה הזו.' : '💤 מצב עוזר AI כבוי בקבוצה הזו.' });
+              return;
+            }
+            if (!isOwnerMsg(msg, remoteJid) && !(await isSenderAdmin(sock, remoteJid, sender))) {
+              await sock.sendMessage(remoteJid, { text: '⛔ רק מנהלי הקבוצה או הבעלים.' });
+              return;
+            }
+            setAssistantGroup(remoteJid, am[1] === 'הפעל');
+            await sock.sendMessage(remoteJid, { text: am[1] === 'הפעל'
+              ? '🧠 *מצב עוזר AI הופעל!*\n• קישור יוטיוב או בקשת שיר/סרטון — אוריד לבד.\n• לכל דבר אחר — קראו לי "מולטי" / תייגו / הגיבו לי, בלי !.\n• אפשר לבקש גם טבלאות, סיכומים, תרגומים ועוד.'
+              : '💤 מצב עוזר AI כבוי. חוזרים לעבוד עם ! ותיוג.' });
+            return;
+          }
+        }
+
+        // --- 📊 טבלה (תמונה) ---
+        {
+          const tm = text.match(/^טבלה(?:\s+([\s\S]+))?$/);
+          if (tm) {
+            const reqTxt = (tm[1] || '').trim() || quotedText;
+            if (!reqTxt) {
+              await sock.sendMessage(remoteJid, { text: `📊 כתבו מה לשים בטבלה, למשל:\n• ${prefix}טבלה השוואה בין iPhone ל-Samsung\n• מולטי, תארגן בטבלה מי מביא מה למסיבה` });
+              return;
+            }
+            await sendTyping(sock, remoteJid, 1500);
+            try {
+              const tbl = await buildTable(reqTxt, [quotedText && `הודעה מצוטטת: ${quotedText}`, getThreadContext()].filter(Boolean).join('\n\n'));
+              try {
+                const png = await renderTablePng(tbl);
+                await sock.sendMessage(remoteJid, { image: png, caption: `📊 ${tbl.title || 'הטבלה שביקשת'}` });
+              } catch (e) {
+                console.warn('table render fail:', String(e?.message || '').slice(0, 100));
+                await sock.sendMessage(remoteJid, { text: tableToText(tbl) });
+              }
+            } catch (e) {
+              console.warn('table build fail:', String(e?.message || '').slice(0, 100));
+              await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי לבנות טבלה מזה. נסו לנסח עם פרטים (עמודות/נושא).' });
+            }
+            return;
+          }
+        }
 
         // --- צ'אט AI מפורש ---
         {
