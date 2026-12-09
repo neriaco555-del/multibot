@@ -3,7 +3,7 @@
 // מובנה נגד ספאם:
 //  • הבוט לא פותח שיחה לבד — רק עונה למי שכתב "סטטוס", וכל שיחה כזו נענית במספר הודעות קבוע וקטן
 //  • בקשת שם: פעם ב-30 דקות לכל היותר למספר, פג תוקף אחרי 10 דקות, ושם לא תקין פעמיים מבטל
-//  • מי שכבר רשום ושוב כותב "סטטוס": התפריט נשלח לכל היותר פעם ב-6 שעות
+//  • מי שכבר רשום ושוב כותב "סטטוס": התפריט והסטיקר נשלחים לכל היותר פעם ב-10 דקות
 //  • תור שליחה אחד: השהיה אקראית כמו אדם, רווח מינימלי בין הודעות, ותקרה גלובלית בשעה
 //  • הגנת הצפה: יותר מ-6 הודעות בדקה — מתעלמים שעה; תקרת מנויים; רק צ'אט פרטי אמיתי (לא קבוצות/ערוצים/סטטוסים/עצמי/היסטוריה)
 //  • הסרה בכל רגע ("הסר") — לא נרשם מחדש אלא אם יבקש בעצמו ("סטטוס")
@@ -16,7 +16,7 @@ const CONTACT = String(process.env.STATUS_CONTACT || '972555655217').replace(/\D
 const MAX_SUBS = 3000;
 const OUT_PER_HOUR = 60, OUT_GAP_MS = 3000;
 const FLOOD_MSGS = 6, FLOOD_MS = 60_000, FLOOD_BAN_MS = 60 * 60_000;
-const NAME_TTL = 10 * 60_000, NAME_COOLDOWN = 30 * 60_000, MENU_COOLDOWN = 6 * 3600_000;
+const NAME_TTL = 10 * 60_000, NAME_COOLDOWN = 30 * 60_000, MENU_COOLDOWN = 10 * 60_000;
 
 const recent = new Map();    // jid -> [זמנים] (הגנת הצפה)
 const banned = new Map();    // jid -> עד מתי
@@ -38,6 +38,7 @@ function say(sock, jid, content) {
     await sleep(OUT_GAP_MS + 2000 + Math.random() * 4000);
     // הבוט חוסם כל שליחה בפרטי (עטיפת sendMessage) — הרישום לסטטוס עונה דרך השליחה הגולמית, ורק לפי הכללים כאן
     await (sock.sendPrivateRaw || sock.sendMessage.bind(sock))(jid, content);
+    console.log(`📝 נשלח ${content.sticker ? 'סטיקר' : 'הודעה'} ל-${String(jid).split('@')[0].slice(-4)}`);
   }).catch((e) => console.warn('📝 status-signup send:', String(e?.message || '').slice(0, 100)));
   return chain;
 }
@@ -131,6 +132,7 @@ export async function handleStatusSignup(sock, msg) {
     if (now - (menuAt.get(rj) || 0) < MENU_COOLDOWN) return;
     menuAt.set(rj, now);
     say(sock, rj, { text: menuText(d.subs[pn].name || 'חבר', cfg.perDay) });
+    say(sock, rj, { sticker: fs.readFileSync(STICKER) });
     return;
   }
   if ((cooldown.get(rj) || 0) > now) return;                                // כבר שאלנו לאחרונה
