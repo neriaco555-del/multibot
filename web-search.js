@@ -7,6 +7,8 @@
  * - מזג אוויר (open-meteo, גיבוי wttr.in)
  * - מחשבון מקומי
  */
+import { config } from './config.js';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
 const hasHebrew = (s) => /[\u0590-\u05FF]/.test(s || '');
@@ -69,10 +71,54 @@ export async function wikiSummary(query) {
   return null;
 }
 
+/* ---------- חיפוש גוגל אמיתי (Gemini + Google Search grounding) ---------- */
+/** תשובה מבוססת תוצאות גוגל חיות + מקורות. מחזיר null אם אין מפתח/כשל. */
+export async function googleSearch(query) {
+  const q = (query || '').toString().trim().slice(0, 300);
+  if (!config.GEMINI_API_KEY || q.length < 2) return null;
+  for (const model of [config.GEMINI_MODEL, config.GEMINI_LITE_MODEL].filter(Boolean)) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25000);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.GEMINI_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: 'חפש בגוגל וענה בעברית (אלא אם השאלה באנגלית) בקצרה ובמדויק, עד 6 שורות, לפי מה שמצאת עכשיו. בלי כותרות Markdown. אם אין מידע אמין — אמור זאת.' }] },
+            contents: [{ role: 'user', parts: [{ text: q }] }],
+            tools: [{ google_search: {} }],
+            generationConfig: { maxOutputTokens: 900, temperature: 0.2 },
+          }),
+        },
+      ).finally(() => clearTimeout(timer));
+      if (!res.ok) continue;
+      const data = await res.json();
+      const cand = data?.candidates?.[0];
+      const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
+      if (!text) continue;
+      const seen = new Set();
+      const sources = (cand?.groundingMetadata?.groundingChunks || [])
+        .map((c) => c.web).filter((w) => w?.uri && !seen.has(w.uri) && seen.add(w.uri))
+        .slice(0, 3).map((w) => ({ title: String(w.title || '').slice(0, 60), url: w.uri }));
+      return { text: text.replace(/\*\*(.+?)\*\*/gs, '*$1*').slice(0, 1200), sources };
+    } catch { /* מנסים מודל הבא */ }
+  }
+  return null;
+}
+
 /* ---------- חיפוש ווב ---------- */
 export async function searchWeb(query) {
   const clean = (query || '').toString().trim().slice(0, 100);
   if (clean.length < 2) return 'כתוב מה לחפש. דוגמה: !גוגל מי המציא את הטלפון';
+  // 0. גוגל אמיתי (אם יש מפתח Gemini)
+  const g = await googleSearch(clean);
+  if (g) {
+    const src = g.sources.map((x) => `🔗 ${x.title || 'מקור'}: ${x.url}`).join('\n');
+    return `🔍 *${clean}*\n\n${g.text}${src ? `\n\n${src}` : ''}`;
+  }
   // 1. תשובה מיידית מ-DuckDuckGo
   try {
     const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(clean)}&format=json&no_html=1&skip_disambig=1`;

@@ -37,7 +37,7 @@ import { renderXO, xoApply, isScrambleAnswer } from './games.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { translateText } from './web-search.js';
+import { translateText, searchWeb } from './web-search.js';
 
 import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent } from './advanced.js';
 import { hasBlockedLink, hasCurse, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
@@ -1622,7 +1622,7 @@ const WORD2FEAT = {
   'מזג': 'info', 'חדשות': 'info', 'news': 'info', 'דולר': 'info', 'ביטקוין': 'info', 'שבת': 'info', 'מניה': 'info', 'stock': 'info', 'מדד': 'info', 'מדדים': 'info', 'קצר': 'info', 'רעידת-אדמה': 'info', 'זיהום-אוויר': 'info', 'תרגם': 'info', 'תרגום': 'info',
   'qr': 'qr', 'ברקוד': 'qr', 'קיואר': 'qr',
   'טריוויה': 'games', 'איקס-עיגול': 'games', 'xo': 'games', 'מילים-מעורבבות': 'games', 'scramble': 'games', 'אמת-או-חובה': 'games', 'truth': 'games', 'מלחמת-משפטים': 'games', 'battle': 'games', 'משפט': 'games', 'טופ': 'games', 'נקודות': 'games',
-  'טבלה': 'fun', 'בדיחה': 'fun', 'חידה': 'fun', 'עובדה': 'fun', 'מוטיבציה': 'fun', 'סיפור': 'fun', 'מתכון': 'fun', 'אימון': 'fun', 'טיפ': 'fun', 'ברכה': 'fun', 'אימייל': 'fun', 'מייל': 'fun', 'שכתוב': 'fun', 'נסח': 'fun', 'קוד': 'fun', 'תכנת': 'fun', 'רעיון': 'fun', 'חלום': 'fun', 'פירוש-חלום': 'fun', 'מזל': 'fun', 'הורוסקופ': 'fun', 'מילון': 'fun', 'פירוש': 'fun', 'מדינה': 'fun', 'קוביה': 'fun', 'מטבע': 'fun', 'בחר': 'fun', 'הגרלה': 'fun', 'סיסמה': 'fun', 'מספר': 'fun', 'צבע': 'fun', 'תאריך': 'fun', 'שעה': 'fun', 'עד': 'fun', 'כלב': 'fun', 'חתול': 'fun', 'שועל': 'fun',
+  'גוגל': 'info', 'google': 'info', 'טבלה': 'fun', 'בדיחה': 'fun', 'חידה': 'fun', 'עובדה': 'fun', 'מוטיבציה': 'fun', 'סיפור': 'fun', 'מתכון': 'fun', 'אימון': 'fun', 'טיפ': 'fun', 'ברכה': 'fun', 'אימייל': 'fun', 'מייל': 'fun', 'שכתוב': 'fun', 'נסח': 'fun', 'קוד': 'fun', 'תכנת': 'fun', 'רעיון': 'fun', 'חלום': 'fun', 'פירוש-חלום': 'fun', 'מזל': 'fun', 'הורוסקופ': 'fun', 'מילון': 'fun', 'פירוש': 'fun', 'מדינה': 'fun', 'קוביה': 'fun', 'מטבע': 'fun', 'בחר': 'fun', 'הגרלה': 'fun', 'סיסמה': 'fun', 'מספר': 'fun', 'צבע': 'fun', 'תאריך': 'fun', 'שעה': 'fun', 'עד': 'fun', 'כלב': 'fun', 'חתול': 'fun', 'שועל': 'fun',
   'רקע': 'bg', 'רקעים': 'bg', 'רשימת-רקעים': 'bg', 'טפט': 'bg', 'טפטים': 'bg', 'wallpaper': 'bg',
   'תמונת-פרופיל': 'fun', 'תמונה-פרופיל': 'fun', 'פרופיל': 'fun', 'pp': 'fun', 'avatar': 'fun',
   'קנה': 'shop', 'קניות': 'shop', 'קנייה': 'shop', 'קני': 'shop', 'aliexpress': 'shop', 'ali': 'shop',
@@ -4876,6 +4876,25 @@ async function handleChatMessage(sock, botJid, msg) {
             await sock.sendMessage(remoteJid, { text: am[1] === 'הפעל'
               ? '🧠 *מצב עוזר AI הופעל!*\n• קישור יוטיוב או בקשת שיר/סרטון — אוריד לבד.\n• לכל דבר אחר — קראו לי "מולטי" / תייגו / הגיבו לי, בלי !.\n• אפשר לבקש גם טבלאות, סיכומים, תרגומים ועוד.'
               : '💤 מצב עוזר AI כבוי. חוזרים לעבוד עם ! ותיוג.' });
+            return;
+          }
+        }
+
+        // --- 🔍 חיפוש גוגל ---
+        {
+          const gm = text.match(/^(?:גוגל|google)(?:\s+([\s\S]+))?$/i);
+          if (gm) {
+            const qq = (gm[1] || '').trim() || quotedText;
+            if (!qq) {
+              await sock.sendMessage(remoteJid, { text: `🔍 מה לחפש בגוגל? למשל: ${prefix}גוגל מתי נגמרת חנוכה השנה` });
+              return;
+            }
+            await sendTyping(sock, remoteJid, 1500);
+            try {
+              await sock.sendMessage(remoteJid, { text: await searchWeb(qq) });
+            } catch {
+              await sock.sendMessage(remoteJid, { text: `😕 החיפוש נכשל. נסו שוב:\nhttps://www.google.com/search?q=${encodeURIComponent(qq)}` });
+            }
             return;
           }
         }
