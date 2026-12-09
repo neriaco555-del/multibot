@@ -239,7 +239,7 @@ function viewStatuses(){
   const log=(T.log||[]).map(l=>`<div class="mini">${l.ok?'✅':'⚠️'} ${fmt(l.at)} · ${l.ok?esc(l.ch||'')+' · '+esc(l.id||'')+' · קהל '+(l.audience||0):esc(l.err||'')}</div>`).join('')||'<div class="mini">אין עדיין העלאות</div>';
   return `<div class="sec"><h3>סטטוסים אוטומטיים</h3>${row('⚡','פעיל','מעלה סרטונים קצרים מהערוצים לסטטוס של הבוט',`<label class="sw"><input type="checkbox" id="sOn" ${T.enabled?'checked':''}><i></i></label>`)}
    <div class="field"><label>ערוצי יוטיוב (שורה לכל ערוץ: @שם או קישור)</label><textarea id="sCh" rows="4" placeholder="@channel">${esc((T.channels||[]).join('\n'))}</textarea>
-   ${row('📝','רישום אוטומטי','מי שכותב לבוט בפרטי נרשם לסטטוסים. הודעת ברוך-הבא פעם אחת בלבד, הגנת הצפה, והסרה בכתיבת "הסר"',`<label class="sw"><input type="checkbox" id="sSign" ${T.signup!==false?'checked':''}><i></i></label>`)}
+   ${row('📝','רישום אוטומטי','מי שכותב לבוט בפרטי הודעה עם המילה "סטטוס" — הבוט שואל שם, רושם אותו, שולח אפשרויות (הסר / משוב) וסטיקר. עם הגנות ספאם',`<label class="sw"><input type="checkbox" id="sSign" ${T.signup!==false?'checked':''}><i></i></label>`)}
    <label>מי רואה את הסטטוס</label><select id="sAud"><option value="all" ${T.audienceMode!=='subscribers'?'selected':''}>כולם (מנויים + אנשי קשר + חברי קבוצות)</option><option value="subscribers" ${T.audienceMode==='subscribers'?'selected':''}>רק מנויים שנרשמו</option></select>
    <label>כמה סטטוסים ביום (בשעות אקראיות, לא בשבת)</label>${num('sPer',T.perDay||3,1,12)}
    <label>חלון שעות (מ–עד)</label><div style="display:flex;gap:8px">${num('sFrom',T.from??9,0,23)}${num('sTo',T.to||22,1,24)}</div>
@@ -247,6 +247,7 @@ function viewStatuses(){
    <div class="btns"><button class="btn" data-fn="saveStatuses">שמור</button><button class="btn gray" data-fn="sendStatus">העלה סטטוס עכשיו</button></div>
    <div class="mini">🎲 השעות להיום: ${plan}</div>
    <div class="mini">הועלו עד כה ${T.sentCount||0} · מנויים רשומים ${T.subscribers||0} (הסירו ${T.blocked||0}) · אנשי קשר בקהל ${T.audience||0}${T.pending?' · ⏳ העלאה ממתינה':''}</div>
+   <div class="sec"><h3>מנויים אחרונים</h3>${(T.subList||[]).map(x=>`<div class="mini">${esc(x.name||'—')} · ${esc(x.num)} · ${x.at?fmt(x.at):''}</div>`).join('')||'<div class="mini">אין עדיין מנויים — מי שכותב לבוט בפרטי "סטטוס" נרשם</div>'}</div>
    <div class="sec"><h3>העלאות אחרונות</h3>${log}</div>`;
 }
 function viewAds(){

@@ -69,6 +69,7 @@ export function statusStatus() {
     ...loadStatusCfg(),
     subscribers: Object.keys(loadSubs().subs).length,
     blocked: Object.keys(loadSubs().blocked).length,
+    subList: Object.entries(loadSubs().subs).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40).map(([j, v]) => ({ num: j.split('@')[0], name: v.name || '', at: v.at || 0 })),
     sentCount: (st.sent || []).length,
     audience: Object.keys(readJson(AUD, { jids: {} }).jids || {}).length,
     log: (st.log || []).slice(-8).reverse(),

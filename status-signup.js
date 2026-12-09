@@ -1,22 +1,45 @@
-// 📝 רישום לסטטוס: מי שכותב לבוט בפרטי נרשם לצפייה בסטטוסים שלו. מובנה נגד ספאם:
-//  • הודעת ברוך-הבא נשלחת פעם אחת בלבד לכל מספר, אף פעם לא שוב (גם אם כותב הרבה)
-//  • הגבלה גלובלית על כמות הודעות ברוך-הבא בשעה + השהיה אקראית כמו אדם (לא פרץ הודעות)
-//  • הגנת הצפה: מי ששולח הרבה הודעות בדקה לא נרשם ולא מקבל תשובה, ונחסם זמנית
-//  • הסרה בכל רגע ("הסר") — לא נרשם שוב אוטומטית, רק אם יבקש בעצמו ("סטטוס")
-//  • תקרת מנויים, ורק משתמשי אמת (לא קבוצות/ערוצים/סטטוסים/הודעות עצמיות/היסטוריה ישנה)
+// 📝 רישום לסטטוס: מי שכותב לבוט בפרטי הודעה עם המילה "סטטוס" — הבוט שואל את שמו, שומר אותו אוטומטית,
+// שולח הודעת אישור עם אפשרויות (הסרה / משוב → מספר ההפניה) + סטיקר "שלחתי עכשיו לבוט בפרטי".
+// מובנה נגד ספאם:
+//  • הבוט לא פותח שיחה לבד — רק עונה למי שכתב "סטטוס", וכל שיחה כזו נענית במספר הודעות קבוע וקטן
+//  • בקשת שם: פעם ב-30 דקות לכל היותר למספר, פג תוקף אחרי 10 דקות, ושם לא תקין פעמיים מבטל
+//  • מי שכבר רשום ושוב כותב "סטטוס": התפריט נשלח לכל היותר פעם ב-6 שעות
+//  • תור שליחה אחד: השהיה אקראית כמו אדם, רווח מינימלי בין הודעות, ותקרה גלובלית בשעה
+//  • הגנת הצפה: יותר מ-6 הודעות בדקה — מתעלמים שעה; תקרת מנויים; רק צ'אט פרטי אמיתי (לא קבוצות/ערוצים/סטטוסים/עצמי/היסטוריה)
+//  • הסרה בכל רגע ("הסר") — לא נרשם מחדש אלא אם יבקש בעצמו ("סטטוס")
 import fs from 'node:fs';
 import { loadStatusCfg, loadSubs, saveSubs } from './status-config.js';
 
 const LIDMAP = new URL('./lid-map.json', import.meta.url);
+const STICKER = new URL('./assets/status-sticker.webp', import.meta.url);
+const CONTACT = String(process.env.STATUS_CONTACT || '972555655217').replace(/\D/g, '');   // מספר לשאלות / משוב / עזרה
 const MAX_SUBS = 3000;
-const WELCOME_PER_HOUR = 15;
+const OUT_PER_HOUR = 60, OUT_GAP_MS = 3000;
 const FLOOD_MSGS = 6, FLOOD_MS = 60_000, FLOOD_BAN_MS = 60 * 60_000;
-const recent = new Map();   // jid -> [זמנים]
-const banned = new Map();   // jid -> עד מתי
-let lastWelcomeAt = 0;
+const NAME_TTL = 10 * 60_000, NAME_COOLDOWN = 30 * 60_000, MENU_COOLDOWN = 6 * 3600_000;
+
+const recent = new Map();    // jid -> [זמנים] (הגנת הצפה)
+const banned = new Map();    // jid -> עד מתי
+const pending = new Map();   // jid -> { at, bad }  ממתין לשם
+const cooldown = new Map();  // jid -> עד מתי לא שואלים שוב שם
+const menuAt = new Map();    // jid -> מתי נשלח תפריט
+let chain = Promise.resolve(); let outHour = { at: 0, n: 0 };
 
 const loadLidMap = () => { try { return JSON.parse(fs.readFileSync(LIDMAP, 'utf-8')) || {}; } catch { return {}; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** תור שליחה גלובלי: מקביל לאדם — השהיה אקראית, רווח בין הודעות, ותקרה בשעה (מעבר לה — מוותרים) */
+function say(sock, jid, content) {
+  chain = chain.then(async () => {
+    const now = Date.now();
+    if (!outHour.at || now - outHour.at > 3600_000) outHour = { at: now, n: 0 };
+    if (outHour.n >= OUT_PER_HOUR) return;
+    outHour.n++;
+    await sleep(OUT_GAP_MS + 2000 + Math.random() * 4000);
+    await sock.sendMessage(jid, content);
+  }).catch((e) => console.warn('📝 status-signup send:', String(e?.message || '').slice(0, 100)));
+  return chain;
+}
 
 /** מספר טלפון (JID) של השולח: ישיר, או מזהה lid → ממירים (remoteJidAlt של Baileys או lid-map.json) */
 function phoneJid(msg) {
@@ -36,53 +59,82 @@ const textOf = (m) => {
   return String(x.conversation || x.extendedTextMessage?.text || x.imageMessage?.caption || x.videoMessage?.caption || '').trim();
 };
 const OPT_OUT = /^(הסר|הסרה|הסר אותי|הסר סטטוס|בטל|בטל סטטוס|stop|unsubscribe|remove)$/i;
-const OPT_IN = /^(סטטוס|הרשמה|הרשם|הירשם|subscribe|status)$/i;
+const TRIGGER = /סטטוס|\bstatus\b/i;
+
+/** שם תקין: 1–4 מילים של אותיות (עברית/אנגלית/ספרות/גרש/מקף), עד 30 תווים, בלי קישורים ובלי מילות פקודה */
+function cleanName(t) {
+  const n = String(t || '').replace(/\s+/g, ' ').trim();
+  if (!n || n.length > 30 || n.split(' ').length > 4) return null;
+  if (/https?:|www\.|@|\d{5,}/i.test(n) || TRIGGER.test(n) || OPT_OUT.test(n)) return null;
+  if (!/^[\p{L}\p{N} '"׳״.\-]+$/u.test(n)) return null;
+  return n;
+}
+
+const menuText = (name, perDay) => `נרשמת, ${name}! 📲\nמעכשיו תראה את הסטטוסים של הבוט (עד ${perDay} ביום).\n\nאפשרויות:\n• לצאת מהרשימה — כתוב כאן: הסר\n• שאלה או משוב — פנה ל-${CONTACT.replace(/^972/, '0')}: https://wa.me/${CONTACT}`;
 
 export async function handleStatusSignup(sock, msg) {
   const cfg = loadStatusCfg();
   if (!cfg.signup || !msg?.key || msg.key.fromMe) return;
   const rj = String(msg.key.remoteJid || '');
   if (!/@(s\.whatsapp\.net|lid)$/.test(rj)) return;                       // רק צ'אט פרטי (לא קבוצה/סטטוס/ערוץ)
-  if (!msg.message || msg.message.protocolMessage || msg.message.reactionMessage || msg.message.senderKeyDistributionMessage && Object.keys(msg.message).length === 1) return;
+  const m = msg.message;
+  if (!m || m.protocolMessage || m.reactionMessage) return;
   const ts = Number(msg.messageTimestamp || 0);
-  if (ts && ts < Math.floor(Date.now() / 1000) - 120) return;             // היסטוריה ישנה — לא נרשמים
+  if (ts && ts < Math.floor(Date.now() / 1000) - 120) return;             // היסטוריה ישנה
 
   const now = Date.now();
-  // 🛡️ הגנת הצפה
-  if ((banned.get(rj) || 0) > now) return;
+  if ((banned.get(rj) || 0) > now) return;                                  // 🛡️ הגנת הצפה
   const arr = (recent.get(rj) || []).filter((t) => now - t < FLOOD_MS);
   arr.push(now); recent.set(rj, arr);
-  if (arr.length > FLOOD_MSGS) { banned.set(rj, now + FLOOD_BAN_MS); console.log(`📝 סטטוס-רישום: הצפה מ-${rj} — מתעלמים שעה`); return; }
+  if (arr.length > FLOOD_MSGS) { banned.set(rj, now + FLOOD_BAN_MS); pending.delete(rj); console.log(`📝 סטטוס-רישום: הצפה מ-${rj} — מתעלמים שעה`); return; }
   if (recent.size > 5000) for (const [k, v] of recent) if (!v.some((t) => now - t < FLOOD_MS)) recent.delete(k);
+
+  const text = textOf(msg);
+  const waiting = pending.get(rj);
+  const isTrigger = TRIGGER.test(text);
+  const isOptOut = OPT_OUT.test(text);
+  if (!isTrigger && !isOptOut && !(waiting && now - waiting.at < NAME_TTL)) return;   // לא קשור לסטטוס — לא עונים בכלל
 
   const pn = phoneJid(msg);
   if (!pn) return;                                                          // אין מספר טלפון — אי אפשר לשלוח לו סטטוס
   const d = loadSubs();
-  const text = textOf(msg);
-  const reply = async (t) => { await sleep(3000 + Math.random() * 5000); await sock.sendMessage(rj, { text: t }); };
 
-  if (OPT_OUT.test(text)) {
-    if (d.subs[pn] || !d.blocked[pn]) {
+  if (isOptOut) {                                                           // 🚪 הסרה
+    pending.delete(rj);
+    if (d.subs[pn]) {
       delete d.subs[pn]; d.blocked[pn] = now; saveSubs(d);
-      await reply('הוסרת מעדכוני הסטטוס ✅\nלהצטרף שוב אפשר לכתוב: סטטוס').catch(() => {});
+      say(sock, rj, { text: `הוסרת מעדכוני הסטטוס ✅\nלהצטרף שוב כתוב: סטטוס\nשאלה או משוב: https://wa.me/${CONTACT}` });
     }
     return;
   }
-  if (OPT_IN.test(text) && !d.subs[pn]) {                                   // בקשה מפורשת — גם מי שהוסר חוזר
-    delete d.blocked[pn]; d.subs[pn] = { at: now }; saveSubs(d);
-    await reply('נרשמת לעדכוני הסטטוס 📲\nלהסרה כתוב: הסר').catch(() => {});
+
+  if (waiting && now - waiting.at < NAME_TTL && !isTrigger) {               // ✍️ זו התשובה עם השם
+    const name = cleanName(text);
+    if (!name) {
+      if (++waiting.bad >= 2) { pending.delete(rj); cooldown.set(rj, now + NAME_COOLDOWN); return; }
+      say(sock, rj, { text: 'לא הצלחתי להבין את השם 🙂 כתוב רק את השם שלך (עד 4 מילים)' });
+      return;
+    }
+    pending.delete(rj);
+    if (!d.subs[pn] && Object.keys(d.subs).length >= MAX_SUBS) return;
+    delete d.blocked[pn]; d.subs[pn] = { at: now, name }; saveSubs(d);
+    console.log(`📝 נרשם לסטטוס: ${name} ${pn}`);
+    say(sock, rj, { text: menuText(name, cfg.perDay) });
+    say(sock, rj, { sticker: fs.readFileSync(STICKER) });                   // סטיקר "שלחתי עכשיו לבוט בפרטי"
     return;
   }
-  if (d.subs[pn] || d.blocked[pn]) return;                                  // כבר רשום / ביקש הסרה — שום דבר
-  if (Object.keys(d.subs).length >= MAX_SUBS) return;                       // תקרת מנויים
 
-  d.subs[pn] = { at: now };
-  const first = !d.welcomed[pn];
-  // ברוך-הבא: פעם אחת למספר, מוגבל בשעה, ובמרווח מינימלי בין הודעות
-  const h = d.hourly.at && now - d.hourly.at < 3600_000 ? d.hourly : { at: now, n: 0 };
-  const canWelcome = first && h.n < WELCOME_PER_HOUR && now - lastWelcomeAt > 4000;
-  if (canWelcome) { d.welcomed[pn] = now; h.n++; d.hourly = h; lastWelcomeAt = now; }
-  saveSubs(d);
-  console.log(`📝 נרשם לסטטוס: ${pn}${canWelcome ? ' (נשלח ברוך-הבא)' : ''}`);
-  if (canWelcome) await reply(`נרשמת לעדכוני הסטטוס של הבוט 📲 (עד ${cfg.perDay} ביום)\nלהסרה כתוב: הסר`).catch(() => {});
+  // כתבו "סטטוס"
+  pending.delete(rj);
+  if (d.subs[pn]) {                                                         // כבר רשום — תפריט, לכל היותר פעם ב-6 שעות
+    if (now - (menuAt.get(rj) || 0) < MENU_COOLDOWN) return;
+    menuAt.set(rj, now);
+    say(sock, rj, { text: menuText(d.subs[pn].name || 'חבר', cfg.perDay) });
+    return;
+  }
+  if ((cooldown.get(rj) || 0) > now) return;                                // כבר שאלנו לאחרונה
+  if (Object.keys(d.subs).length >= MAX_SUBS) return;
+  cooldown.set(rj, now + NAME_COOLDOWN);
+  pending.set(rj, { at: now, bad: 0 });
+  say(sock, rj, { text: 'היי! 👋 כדי להירשם לסטטוסים של הבוט — איך קוראים לך? (כתוב רק את השם)' });
 }
