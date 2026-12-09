@@ -43,7 +43,9 @@ import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, 
 import { hasBlockedLink, hasCurse, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
-import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText } from './assistant.js';
+import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText,
+  rateCheck, memAdd, memDel, memList, assistantContext, assistantMenu, callsBot, recapChat, summarizeVoice,
+  parseAlertArgs, alertAdd, alertList, alertDel, fmtAlert, startAssistantJobs } from './assistant.js';
 import { isArchiveGroup, syncArchiveGroups, archiveMessage } from './archive.js';
 import { attachStatusAudience, startStatuses } from './statuses.js';
 import { handleStatusSignup } from './status-signup.js';
@@ -1691,6 +1693,27 @@ function getQuotedMessage(msg) {
   );
 }
 
+/** תגובת אימוג'י על הודעת המשתמש (רק בקבוצות עוזר): "קיבלתי, עובד על זה". */
+function ack(sock, msg, emoji) {
+  try {
+    const jid = msg.key.remoteJid;
+    if (isAssistantGroup(jid)) sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {});
+  } catch {}
+}
+
+/** בונה טבלה ושולח כתמונה (ואם הציור נכשל — כטקסט). */
+async function sendTableReply(sock, jid, request, context) {
+  const tbl = await buildTable(request, context);
+  try {
+    const png = await renderTablePng(tbl);
+    const note = tbl.fromContext ? '' : '\n⚠️ הנתונים מהידע הכללי שלי — כדאי לוודא לפני שסומכים.';
+    await sock.sendMessage(jid, { image: png, caption: `📊 ${tbl.title || 'הטבלה שביקשת'}${note}` });
+  } catch (e) {
+    console.warn('table render fail:', String(e?.message || '').slice(0, 100));
+    await sock.sendMessage(jid, { text: tableToText(tbl) });
+  }
+}
+
 function isMentioningBot(msg, botJid) {
   const ctx = msg.message?.extendedTextMessage?.contextInfo;
   const mentioned = ctx?.mentionedJid || [];
@@ -2214,6 +2237,7 @@ async function start() {
   if (!schedulerOn) {
     schedulerOn = true;
     setInterval(schedulerTick, 60000);
+    startAssistantJobs(() => activeSock);
     setInterval(() => { try { schedulerOps(activeSock); } catch (e) { console.warn('ops:', String(e?.message || e).slice(0, 100)); } }, 3000);
   }
 
@@ -2339,6 +2363,7 @@ async function start() {
           const name = (gdata(id).names[p] || '').split(' ')[0] || 'חבר חדש';
           let msg = buildWelcome(gd.welcomeText, name, groupName);
           if (gd.rules) msg += `\n\n📜 *חוקי הקבוצה:*\n${gd.rules.slice(0, 400)}`;
+          if (isAssistantGroup(id)) msg += `\n\n${assistantMenu()}`;
           try {
             await sock.sendMessage(id, { text: msg, mentions: [p] });
             console.log(`👥 welcome sent to ${p}`);
@@ -2768,6 +2793,22 @@ async function handleChatMessage(sock, botJid, msg) {
               /^(כבה-בוט|כבה בוט|הדלק-בוט|הדלק בוט|השתק-בוט|השתק בוט|פתח-בוט|בוט-פתח|אוטו-תמלול|תמלול-בלבד)\b/i
                 .test(rawText.slice(prefix.length).trim());
             if (!ctrl) return;
+          } else if (hasAudio && isAssistantGroup(remoteJid) && !autoTr && !muted &&
+              ((msg.message?.audioMessage?.seconds || msg.message?.pttMessage?.seconds || 0) >= 40)) {
+            // 🎙️ הקלטה ארוכה בקבוצת עוזר: תמלול + סיכום קצר
+            const sender = msg.key.participant || remoteJid;
+            try {
+              await sendTyping(sock, remoteJid, 1200);
+              const buf = await downloadMediaMessage(msg, 'buffer', {});
+              if (!buf || buf.length < 500) throw new Error('audio-empty');
+              const t = await transcribeAudio(buf, 'voice.ogg');
+              const sum = await summarizeVoice(t);
+              const name = String(msg.pushName || gdT.names?.[sender] || '').trim();
+              await sock.sendMessage(remoteJid, { text: `🎙️ *תמלול${name ? ` — ${name}` : ''}:*\n${t}${sum ? `\n\n📌 *בקצרה:* ${sum}` : ''}` });
+            } catch (e) {
+              console.warn('assistant voice fail:', (e && e.message || '').slice(0, 120));
+            }
+            return;
           } else if (hasAudio && autoTr && !muted) {
             const sender = msg.key.participant || remoteJid;
             try {
@@ -3015,6 +3056,7 @@ async function handleChatMessage(sock, botJid, msg) {
         // בקבוצה: להגיב רק עם קידומת / תיוג / תשובה (reply) להודעת הבוט / תמונה עם כיתוב / בקשת סטיקר
         let text = rawText;
         let usedPrefix = false;
+        let assistantAddressed = false;
         if (text.startsWith(prefix)) {
           usedPrefix = true;
           text = text.slice(prefix.length).replace(/^[!]+/, '').trim();
@@ -3033,6 +3075,8 @@ async function handleChatMessage(sock, botJid, msg) {
           if (!gate) return;
           console.log(`🧠 עוזר (${gate.auto}) ב-${remoteJid}: "${gate.text.slice(0, 50)}"`);
           text = gate.text;
+          assistantAddressed = true;
+          if (gate.auto === 'download') ack(sock, msg, '👀');
         } else if (isGroup && !mentioned && !hasImage && !isReplyToBot(msg)) {
           // חריג: הבעלים מהחשבון עצמו כותב "אמור ..." בקבוצת הניסוי — עובר גם בלי !
           if (msg.key.fromMe && remoteJid === TEST_GROUP_JID && /^אמור[\s-]+/i.test(text)) {
@@ -3044,6 +3088,15 @@ async function handleChatMessage(sock, botJid, msg) {
         // תיוג/reply בקבוצת עוזר = פנייה: ממשיכים לדבר איתו כמה דקות בלי תיוג חוזר
         if (isGroup && isAssistantGroup(remoteJid) && (mentioned || isReplyToBot(msg))) {
           markEngaged(remoteJid, msg.key.participant || remoteJid);
+          assistantAddressed = true;
+        }
+        // 🚦 הגבלת קצב לכל משתמש בקבוצת עוזר (הבעלים פטור)
+        if (assistantAddressed && !isOwnerMsg(msg, remoteJid)) {
+          const rc = rateCheck(remoteJid, msg.key.participant || remoteJid);
+          if (!rc.ok) {
+            if (rc.warn) await sock.sendMessage(remoteJid, { text: '⏳ רגע, יותר מדי בקשות בבת אחת — תנו לי דקה ואחזור אליכם 🙏' });
+            return;
+          }
         }
         // הסר תיוג @בוט / קריאת שם מהטקסט אם יש + תווים בלתי-נראים (וואטסאפ מוסיפה סימני כיווניות)
         text = text.replace(/@\d+/g, '').replace(/מולטי[\s-]?בוט/gi, '').replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').replace(/[\u05be\u2013\u2014]/g, '-').trim();
@@ -3051,6 +3104,33 @@ async function handleChatMessage(sock, botJid, msg) {
         if (isGroup && isAssistantGroup(remoteJid)) {
           const _sn = stripBotName(text);
           if (_sn) text = _sn;
+          // 🙋 תפריט ידידותי (בלי !)
+          if (!usedPrefix && /^(?:עזרה|תפריט|מה (?:אתה )?(?:יודע|יכול)(?: לעשות)?|מה אפשר(?: לעשות)?(?: איתך| פה)?|איך (?:משתמשים|זה עובד))\s*\??$/.test(text)) {
+            await sock.sendMessage(remoteJid, { text: assistantMenu() });
+            return;
+          }
+          // 📷 קריאת תמונה: "מה כתוב פה?" / "תחלץ את הסכום" / "תהפוך לטבלה" (תמונה עם כיתוב או reply לתמונה)
+          const _qImg = !!quoted?.imageMessage;
+          const IMG_ASK = /(?:מה כתוב|תקרא|תקראי|תעתיק|תעתיקי|תחלץ|תחלצי|הטקסט|הסכום|כמה (?:עולה|שולם|שילמנו)|תהפוך|תהפכי|לטבלה|בטבלה|מה (?:יש|רואים|זה) (?:בתמונה|פה|כאן)|תאר)/;
+          if ((hasImage || _qImg) && IMG_ASK.test(text) && (assistantAddressed || mentioned || callsBot(rawText))) {
+            ack(sock, msg, '⏳');
+            try {
+              const ctxQ = msg.message?.extendedTextMessage?.contextInfo;
+              const src = hasImage ? msg : { key: { remoteJid, fromMe: false, id: ctxQ?.stanzaId, participant: ctxQ?.participant }, message: quoted };
+              const buf = await downloadMediaRetry(src, 'assistant-img');
+              const wantsTable = /טבלה/.test(text);
+              const ocr = await describeImage(buf, wantsTable
+                ? 'העתק במדויק את כל הטקסט והנתונים שבתמונה, שורה אחרי שורה'
+                : `${text}. אם יש טקסט בתמונה — העתק אותו במדויק.`);
+              if (wantsTable) await sendTableReply(sock, remoteJid, text, `תוכן התמונה:\n${ocr}`);
+              else await sock.sendMessage(remoteJid, { text: `👁️ ${ocr}` });
+              ack(sock, msg, '✅');
+            } catch (e) {
+              console.warn('img read fail:', String(e?.message || '').slice(0, 100));
+              await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי לקרוא את התמונה. נסו תמונה חדה יותר.' });
+            }
+            return;
+          }
         }
         // 🎯 קבוצת שירים/סרטונים: רק מספר בחירה / "עוד" / פקודת שיר/סרט. כל השאר — שקט (בלי AI ובלי פקודות אחרות)
         if (isGroup && isRestrictedGroup(remoteJid) && !/^(\d+|עוד|עוד תוצאות|more|next|(?:שיר|מוזיקה|song|music|נגן|סרט|הורד-סרטון|הורד-וידאו|הורד סרטון|הורד וידאו|download-video|וידאו|סרטון|video)(?=\s|:|$)|https?:\/\/\S+)/i.test(text)) {
@@ -4894,9 +4974,11 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: `🔍 מה לחפש בגוגל? למשל: ${prefix}גוגל מתי נגמרת חנוכה השנה` });
               return;
             }
+            ack(sock, msg, '⏳');
             await sendTyping(sock, remoteJid, 1500);
             try {
               await sock.sendMessage(remoteJid, { text: await searchWeb(qq) });
+              ack(sock, msg, '✅');
             } catch {
               await sock.sendMessage(remoteJid, { text: `😕 החיפוש נכשל. נסו שוב:\nhttps://www.google.com/search?q=${encodeURIComponent(qq)}` });
             }
@@ -4913,16 +4995,11 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: `📊 כתבו מה לשים בטבלה, למשל:\n• ${prefix}טבלה השוואה בין iPhone ל-Samsung\n• מולטי, תארגן בטבלה מי מביא מה למסיבה` });
               return;
             }
+            ack(sock, msg, '⏳');
             await sendTyping(sock, remoteJid, 1500);
             try {
-              const tbl = await buildTable(reqTxt, [quotedText && `הודעה מצוטטת: ${quotedText}`, getThreadContext()].filter(Boolean).join('\n\n'));
-              try {
-                const png = await renderTablePng(tbl);
-                await sock.sendMessage(remoteJid, { image: png, caption: `📊 ${tbl.title || 'הטבלה שביקשת'}` });
-              } catch (e) {
-                console.warn('table render fail:', String(e?.message || '').slice(0, 100));
-                await sock.sendMessage(remoteJid, { text: tableToText(tbl) });
-              }
+              await sendTableReply(sock, remoteJid, reqTxt, [quotedText && `הודעה מצוטטת: ${quotedText}`, getThreadContext()].filter(Boolean).join('\n\n'));
+              ack(sock, msg, '✅');
             } catch (e) {
               console.warn('table build fail:', String(e?.message || '').slice(0, 100));
               await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי לבנות טבלה מזה. נסו לנסח עם פרטים (עמודות/נושא).' });
@@ -4959,6 +5036,7 @@ async function handleChatMessage(sock, botJid, msg) {
               quoted: quotedText,
               thread: getThreadContext(),
               persona: gdata(remoteJid).personality || '',
+            extraSystem: assistantContext(remoteJid),
             })) || '';
             if (!ans) return; // כשל AI — שותקים
             pushHistory(remoteJid, 'user', q, msg.pushName || '');
@@ -4995,6 +5073,7 @@ async function handleChatMessage(sock, botJid, msg) {
             thread: getThreadContext(),
             intent: aiIntent,
             persona: gdata(remoteJid).personality || '',
+            extraSystem: assistantContext(remoteJid),
           })) || '';
           if (!ans) return; // כשל AI — שותקים
           pushHistory(remoteJid, 'user', text, msg.pushName || '');

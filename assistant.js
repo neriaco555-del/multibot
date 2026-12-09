@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { config } from './config.js';
 import { chatAI } from './ai-chat.js';
 import { normalizeNaturalCommand } from './nlp.js';
+import { gdata, recentChat } from './advanced.js';
 
 /* ================= 📌 קבוצות מיועדות ================= */
 
@@ -127,6 +128,7 @@ const TABLE_SYSTEM = [
   'אתה בונה טבלה מבקשת המשתמש. החזר JSON בלבד:',
   '{"title":"כותרת קצרה","headers":["עמודה1","עמודה2"],"rows":[["תא","תא"]]}',
   'כללים: עברית (אלא אם הבקשה באנגלית). עד 6 עמודות ועד 25 שורות. תאים קצרים. כל שורה באותו אורך ככותרות.',
+  'הוסף שדה "fromContext": true אם כל הנתונים באו מההקשר שניתן (שיחה/תמונה/הודעה), false אם מהידע הכללי שלך.',
   'אם ביקשו לארגן/לסכם את השיחה בטבלה — השתמש בשיחה שמופיעה בהקשר. אל תמציא נתונים שלא קיימים בהקשר; בידע כללי — היה מדויק.',
 ].join('\n');
 
@@ -147,7 +149,7 @@ export async function buildTable(request, context = '') {
     .map((r) => (Array.isArray(r) ? r : [r]).slice(0, n).map((x) => String(x ?? '').slice(0, 120)))
     .map((r) => { while (r.length < n) r.push(''); return r; });
   if (!n || !rows.length) throw new Error('empty-table');
-  return { title: String(j.title || '').slice(0, 80), headers, rows };
+  return { title: String(j.title || '').slice(0, 80), headers, rows, fromContext: j.fromContext === true };
 }
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -210,4 +212,246 @@ export function tableToText({ title, headers, rows }) {
   const lines = [title ? `📊 *${title}*` : '📊'];
   for (const r of rows) lines.push('• ' + r.map((cell, i) => (headers[i] ? `${headers[i]}: ${cell}` : cell)).join(' | '));
   return lines.join('\n').slice(0, 3500);
+}
+
+
+/* ================= 🚦 הגבלת קצב לכל משתמש ================= */
+
+const RL_MAX = 8, RL_WINDOW = 60 * 1000;
+const rl = new Map(); // `${jid}|${sender}` -> {ts:[], warned:bool}
+
+/** {ok} או {ok:false, warn} — warn=true רק בפעם הראשונה בחלון (כדי לא להציף בהודעות). */
+export function rateCheck(jid, sender) {
+  const k = `${jid}|${sender}`;
+  const now = Date.now();
+  const e = rl.get(k) || { ts: [], warned: false };
+  e.ts = e.ts.filter((t) => now - t < RL_WINDOW);
+  if (e.ts.length >= RL_MAX) {
+    const warn = !e.warned;
+    e.warned = true;
+    rl.set(k, e);
+    return { ok: false, warn };
+  }
+  e.ts.push(now);
+  e.warned = false;
+  rl.set(k, e);
+  return { ok: true };
+}
+
+/* ================= 🧠 זיכרון קבוצתי ================= */
+
+const MEM_FILE = new URL('./assistant-memory.json', import.meta.url);
+let mem = { facts: {}, recapDay: {} };
+try { mem = { ...mem, ...JSON.parse(fs.readFileSync(MEM_FILE, 'utf-8')) }; } catch {}
+const saveMem = () => { try { fs.writeFileSync(MEM_FILE, JSON.stringify(mem)); } catch {} };
+
+export const memList = (jid) => mem.facts[jid] || [];
+
+export function memAdd(jid, text, by = '') {
+  const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!t) return { ok: false, reason: 'empty' };
+  const arr = (mem.facts[jid] = mem.facts[jid] || []);
+  if (arr.some((f) => f.t === t)) return { ok: false, reason: 'dup' };
+  if (arr.length >= 30) return { ok: false, reason: 'full' };
+  arr.push({ t, by: String(by).slice(0, 40), at: Date.now() });
+  saveMem();
+  return { ok: true, n: arr.length };
+}
+
+/** arg: מספר / "הכל" / קטע טקסט. מחזיר כמה נמחקו. */
+export function memDel(jid, arg) {
+  const arr = mem.facts[jid] || [];
+  const a = String(arg || '').trim();
+  let kept;
+  if (/^(הכל|everything|all)$/i.test(a)) kept = [];
+  else if (/^\d{1,2}$/.test(a)) kept = arr.filter((_, i) => i !== Number(a) - 1);
+  else kept = arr.filter((f) => !f.t.includes(a));
+  const n = arr.length - kept.length;
+  if (n) { mem.facts[jid] = kept; saveMem(); }
+  return n;
+}
+
+/* ================= 🤝 הקשר לעוזר (זיכרון + ענווה) ================= */
+
+/** טקסט להוספה ל-system של הצ'אט בקבוצת עוזר ('' בקבוצה רגילה). */
+export function assistantContext(jid) {
+  if (!isAssistantGroup(jid)) return '';
+  const facts = memList(jid).map((f) => `• ${f.t}`).join('\n');
+  return [
+    'אתה העוזר החכם של הקבוצה הזו: חם, אדיב, קצר ושימושי. אם אינך בטוח בעובדה, תאריך, מספר או מחיר — אמור זאת בפשטות ("לפי מה שאני יודע… כדאי לוודא") ואל תמציא.',
+    facts ? `עובדות שחברי הקבוצה ביקשו שתזכור (השתמש בהן כשרלוונטי):\n${facts}` : '',
+  ].filter(Boolean).join('\n\n');
+}
+
+/* ================= 🙋 תפריט ידידותי ================= */
+
+export function assistantMenu() {
+  return [
+    '👋 *אני העוזר של הקבוצה!* אפשר לדבר איתי בלי `!` — פשוט כתבו "מולטי, ..." או הגיבו להודעה שלי:',
+    '',
+    '🎵 קישור יוטיוב או "תשמיע/תוריד …" — אוריד לבד',
+    '📊 "תכין טבלה של …" · 🔍 "תחפש בגוגל …"',
+    '📝 "מה קרה בקבוצה?" — סיכום שיחה',
+    '🧠 "תזכור ש…" / "מה אתה זוכר?"',
+    '⏰ "תזכיר לכולם מחר ב-9 על …"',
+    '🔔 "תעדכן אותי כשהדולר יורד מתחת ל-3.5"',
+    '📷 תמונה + "מה כתוב פה?" / "תהפוך לטבלה"',
+    '🎙️ הקלטה ארוכה — אתמלל ואסכם',
+    '',
+    'כתבו `!עזרה` לרשימה המלאה 📋',
+  ].join('\n');
+}
+
+/** האם הטקסט קורא לבוט בשם (לזיהוי פנייה בתמונה עם כיתוב). */
+export const callsBot = (t) => NAME_RE.test(String(t || ''));
+
+/* ================= 📝 סיכום שיחה ================= */
+
+/** מסכם הודעות אחרונות של הקבוצה. מחזיר null אם אין מספיק. */
+export async function recapChat(jid, { hours = 12, min = 4, title = '📝 *מה קרה בקבוצה*' } = {}) {
+  const gd = gdata(jid);
+  const logs = recentChat(jid, 200).filter((l) => l.text && Date.now() - (l.time || 0) < hours * 3600000);
+  if (logs.length < min) return null;
+  const transcript = logs.slice(-80)
+    .map((l) => `${(gd.names[l.sender] || l.name || 'חבר').split(' ')[0]}: ${l.text}`).join('\n').slice(0, 5000);
+  const { text } = await chatAI(
+    `אלה הודעות מקבוצת וואטסאפ. סכם בעברית בנקודות קצרות: נושאים עיקריים, החלטות, שאלות פתוחות ומשימות (עם שם מי שהתחייב). עד 8 שורות, בלי הקדמות.\n\n${transcript}`,
+    [],
+    { system: 'אתה מסכם שיחות קבוצתיות בעברית: מדויק, תמציתי, ידידותי, בלי להמציא.', quality: 'smart', maxTokens: 700 },
+  );
+  const out = String(text || '').trim();
+  if (!out) throw new Error('empty-recap');
+  return `${title}\n\n${out.replace(/\*\*(.+?)\*\*/gs, '*$1*')}`;
+}
+
+/** סיכום קצר להקלטה ארוכה (מחזיר '' אם התמלול קצר). */
+export async function summarizeVoice(transcript) {
+  const t = String(transcript || '').trim();
+  if (t.length < 350) return '';
+  try {
+    const { text } = await chatAI(`סכם את ההקלטה הבאה ב-2-3 שורות בעברית, בלי הקדמות:\n${t.slice(0, 4000)}`, [], { quality: 'fast', maxTokens: 250 });
+    return String(text || '').trim();
+  } catch { return ''; }
+}
+
+/* ================= 🔔 התראות מחיר ================= */
+
+const AL_FILE = new URL('./assistant-alerts.json', import.meta.url);
+let alerts = [];
+try { alerts = JSON.parse(fs.readFileSync(AL_FILE, 'utf-8')); } catch {}
+const saveAlerts = () => { try { fs.writeFileSync(AL_FILE, JSON.stringify(alerts)); } catch {} };
+
+const ASSETS = {
+  'דולר': { id: 'USD', unit: '₪' }, 'יורו': { id: 'EUR', unit: '₪' }, 'ביטקוין': { id: 'BTC', unit: '$' },
+};
+
+/** "דולר מתחת 3.5" / "ביטקוין מעל 100 אלף" → {asset, op, value} או null. */
+export function parseAlertArgs(arg) {
+  const m = String(arg || '').trim().match(/^(דולר|יורו|ביטקוין)\s+(מתחת|מעל)\s*(?:ל)?\s*([\d][\d.,]*)\s*(אלף|k)?$/i);
+  if (!m) return null;
+  let v = Number(m[3].replace(/,/g, ''));
+  if (!Number.isFinite(v) || v <= 0) return null;
+  if (m[4]) v *= 1000;
+  return { asset: m[1], op: m[2], value: v };
+}
+
+export function alertAdd(jid, sender, name, a) {
+  const mine = alerts.filter((x) => x.jid === jid && x.sender === sender);
+  if (mine.length >= 5) return { ok: false, reason: 'full' };
+  alerts.push({ id: Date.now() + Math.floor(Math.random() * 1000), jid, sender, name: String(name || '').slice(0, 40), ...a, at: Date.now() });
+  saveAlerts();
+  return { ok: true };
+}
+export const alertList = (jid, sender) => alerts.filter((x) => x.jid === jid && x.sender === sender);
+export function alertDel(jid, sender, n) {
+  const mine = alertList(jid, sender);
+  const t = n === 'הכל' ? mine : mine.filter((_, i) => i === Number(n) - 1);
+  if (!t.length) return 0;
+  const ids = new Set(t.map((x) => x.id));
+  alerts = alerts.filter((x) => !ids.has(x.id));
+  saveAlerts();
+  return t.length;
+}
+export const fmtAlert = (a) => `${a.asset} ${a.op} ${a.value.toLocaleString('he-IL')}${ASSETS[a.asset].unit}`;
+
+async function getJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+async function fetchPrices(needed) {
+  const p = {};
+  if (needed.has('USD') || needed.has('EUR')) {
+    const j = await getJson('https://open.er-api.com/v6/latest/USD');
+    const r = j.rates || {};
+    if (r.ILS) { p.USD = r.ILS; if (r.EUR) p.EUR = r.ILS / r.EUR; }
+  }
+  if (needed.has('BTC')) {
+    const j = await getJson('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd');
+    if (j?.bitcoin?.usd) p.BTC = j.bitcoin.usd;
+  }
+  return p;
+}
+
+let alertsBusy = false;
+async function checkAlerts(sock) {
+  if (alertsBusy || !alerts.length) return;
+  alertsBusy = true;
+  try {
+    const prices = await fetchPrices(new Set(alerts.map((a) => ASSETS[a.asset]?.id).filter(Boolean)));
+    const fired = [];
+    for (const a of alerts) {
+      const cur = prices[ASSETS[a.asset]?.id];
+      if (cur == null) continue;
+      if ((a.op === 'מתחת' && cur < a.value) || (a.op === 'מעל' && cur > a.value)) fired.push({ a, cur });
+    }
+    for (const { a, cur } of fired) {
+      try {
+        const num = String(a.sender).split('@')[0];
+        await sock.sendMessage(a.jid, {
+          text: `🔔 @${num} ההתראה שביקשת קרתה!\n${a.asset} כרגע ${Number(cur).toFixed(a.asset === 'ביטקוין' ? 0 : 3)}${ASSETS[a.asset].unit} (${fmtAlert(a)})`,
+          mentions: [a.sender],
+        });
+        alerts = alerts.filter((x) => x.id !== a.id);
+      } catch (e) { console.warn('alert send fail:', String(e?.message || '').slice(0, 80)); }
+    }
+    if (fired.length) saveAlerts();
+  } catch (e) {
+    console.warn('alerts check fail:', String(e?.message || '').slice(0, 80));
+  } finally { alertsBusy = false; }
+}
+
+/* ================= ⏱️ משימות רקע ================= */
+
+const jlm = (d = new Date()) => {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, minute: Number(p.minute) };
+};
+
+let jobsOn = false;
+/** מפעיל (פעם אחת): בדיקת התראות כל 5 דקות + סיכום יומי ב-22:00 בקבוצות עוזר. */
+export function startAssistantJobs(getSock) {
+  if (jobsOn) return;
+  jobsOn = true;
+  setInterval(() => { const s = getSock(); if (s) checkAlerts(s).catch(() => {}); }, 5 * 60 * 1000).unref?.();
+  setInterval(async () => {
+    const sock = getSock();
+    if (!sock) return;
+    const t = jlm();
+    if (t.hour !== 22 || t.minute > 10) return;
+    for (const jid of listAssistantGroups()) {
+      if (mem.recapDay[jid] === t.day) continue;
+      mem.recapDay[jid] = t.day; saveMem();
+      try {
+        const out = await recapChat(jid, { hours: 20, min: 15, title: '🌙 *סיכום היום בקבוצה*' });
+        if (out) await sock.sendMessage(jid, { text: out });
+      } catch (e) { console.warn('daily recap fail:', String(e?.message || '').slice(0, 80)); }
+    }
+  }, 60 * 1000).unref?.();
 }

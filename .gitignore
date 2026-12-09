@@ -65,3 +65,6 @@ archive-group.json
 archive-messages.jsonl
 auth_info.lock
 dl-tmp/
+assistant-groups.json
+assistant-memory.json
+assistant-alerts.json
