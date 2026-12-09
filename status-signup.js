@@ -36,7 +36,8 @@ function say(sock, jid, content) {
     if (outHour.n >= OUT_PER_HOUR) return;
     outHour.n++;
     await sleep(OUT_GAP_MS + 2000 + Math.random() * 4000);
-    await sock.sendMessage(jid, content);
+    // הבוט חוסם כל שליחה בפרטי (עטיפת sendMessage) — הרישום לסטטוס עונה דרך השליחה הגולמית, ורק לפי הכללים כאן
+    await (sock.sendPrivateRaw || sock.sendMessage.bind(sock))(jid, content);
   }).catch((e) => console.warn('📝 status-signup send:', String(e?.message || '').slice(0, 100)));
   return chain;
 }
