@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { downloadYouTubeVideo, ytDlpProxy } from './aimedia.js';
 import { ilNow, isShabbat } from './shorts.js';
-import { loadStatusCfg, makePlan, NOW_FLAG } from './status-config.js';
+import { loadStatusCfg, makePlan, subscriberJids, NOW_FLAG } from './status-config.js';
 
 const exec = promisify(execFile);
 const STATE = new URL('./status-state.json', import.meta.url);
@@ -35,13 +35,28 @@ export function attachStatusAudience(sock) {
   sock.ev.on('messaging-history.set', ({ contacts }) => add(contacts));
 }
 
+// וואטסאפ דוחה (שגיאה 400) רשימת נמענים שמכילה מזהי @lid — לכן ממירים אותם למספר טלפון לפי lid-map.json, ומוותרים על מה שאין לו מיפוי
+const LIDMAP = new URL('./lid-map.json', import.meta.url);
+const loadLidMap = () => { try { return JSON.parse(fs.readFileSync(LIDMAP, 'utf-8')) || {}; } catch { return {}; } };
+
 async function buildAudience(sock) {
-  const set = new Set(Object.keys(aud.jids));
-  try { // + חברי כל הקבוצות שהבוט נמצא בהן
+  const lm = loadLidMap();
+  const set = new Set();
+  const add = (j) => {
+    if (!isUserJid(j)) return;
+    const [user, server] = String(j).split('@');
+    const num = user.split(':')[0];
+    if (server === 'lid') { if (lm[num]) set.add(`${lm[num]}@s.whatsapp.net`); return; }
+    set.add(`${num}@s.whatsapp.net`);
+  };
+  const subsOnly = loadStatusCfg().audienceMode === 'subscribers';
+  subscriberJids().forEach(add);               // מי שנרשם בפרטי
+  if (!subsOnly) Object.keys(aud.jids).forEach(add);
+  if (!subsOnly) try { // + חברי כל הקבוצות שהבוט נמצא בהן
     const all = await sock.groupFetchAllParticipating();
     for (const g of Object.values(all || {})) for (const p of g.participants || []) {
-      const j = p.phoneNumber || p.jid || p.id;
-      if (isUserJid(j)) set.add(j);
+      // מעדיפים מספר טלפון; אם יש רק lid — ממירים
+      add(p.phoneNumber || p.jid || p.id); if (p.id && p.id !== (p.phoneNumber || p.jid)) add(p.id);
     }
   } catch {}
   const me = String(sock.user?.id || '').split(':')[0].split('@')[0];

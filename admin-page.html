@@ -239,12 +239,14 @@ function viewStatuses(){
   const log=(T.log||[]).map(l=>`<div class="mini">${l.ok?'✅':'⚠️'} ${fmt(l.at)} · ${l.ok?esc(l.ch||'')+' · '+esc(l.id||'')+' · קהל '+(l.audience||0):esc(l.err||'')}</div>`).join('')||'<div class="mini">אין עדיין העלאות</div>';
   return `<div class="sec"><h3>סטטוסים אוטומטיים</h3>${row('⚡','פעיל','מעלה סרטונים קצרים מהערוצים לסטטוס של הבוט',`<label class="sw"><input type="checkbox" id="sOn" ${T.enabled?'checked':''}><i></i></label>`)}
    <div class="field"><label>ערוצי יוטיוב (שורה לכל ערוץ: @שם או קישור)</label><textarea id="sCh" rows="4" placeholder="@channel">${esc((T.channels||[]).join('\n'))}</textarea>
+   ${row('📝','רישום אוטומטי','מי שכותב לבוט בפרטי נרשם לסטטוסים. הודעת ברוך-הבא פעם אחת בלבד, הגנת הצפה, והסרה בכתיבת "הסר"',`<label class="sw"><input type="checkbox" id="sSign" ${T.signup!==false?'checked':''}><i></i></label>`)}
+   <label>מי רואה את הסטטוס</label><select id="sAud"><option value="all" ${T.audienceMode!=='subscribers'?'selected':''}>כולם (מנויים + אנשי קשר + חברי קבוצות)</option><option value="subscribers" ${T.audienceMode==='subscribers'?'selected':''}>רק מנויים שנרשמו</option></select>
    <label>כמה סטטוסים ביום (בשעות אקראיות, לא בשבת)</label>${num('sPer',T.perDay||3,1,12)}
    <label>חלון שעות (מ–עד)</label><div style="display:flex;gap:8px">${num('sFrom',T.from??9,0,23)}${num('sTo',T.to||22,1,24)}</div>
    <label>אורך מקסימלי של סרטון (שניות)</label>${num('sMax',T.maxSeconds||90,10,300)}</div></div>
    <div class="btns"><button class="btn" data-fn="saveStatuses">שמור</button><button class="btn gray" data-fn="sendStatus">העלה סטטוס עכשיו</button></div>
    <div class="mini">🎲 השעות להיום: ${plan}</div>
-   <div class="mini">הועלו עד כה ${T.sentCount||0} · אנשי קשר בקהל ${T.audience||0}${T.pending?' · ⏳ העלאה ממתינה':''}</div>
+   <div class="mini">הועלו עד כה ${T.sentCount||0} · מנויים רשומים ${T.subscribers||0} (הסירו ${T.blocked||0}) · אנשי קשר בקהל ${T.audience||0}${T.pending?' · ⏳ העלאה ממתינה':''}</div>
    <div class="sec"><h3>העלאות אחרונות</h3>${log}</div>`;
 }
 function viewAds(){
@@ -294,7 +296,7 @@ const ACT={
   async sendDeal(){if(!confirm('לשלוח דיל אקראי עכשיו?'))return;const r=await post('/api/deals-send');toast(r.ok?'נשלח — מיושם תוך שניות':'שגיאה');},
   async saveAds(){const r=await post('/api/ads',{enabled:$('aOn').checked,categories:lines('aCats'),customAds:lines('aCustom').map(t=>({text:t})),intervalMinutes:+val('aInt')||180,maxPerDay:+val('aDay')||3,productsPerAd:+val('aProd')||3,activeHours:[+val('aFrom')||0,+val('aTo')||24],header:val('aHead'),footer:val('aFoot')});
     toast(r.ok?'נשמר':'שגיאה');if(r.ok)S.ads=r.ads;},
-  async saveStatuses(){const r=await post('/api/statuses',{enabled:$('sOn').checked,channels:lines('sCh'),perDay:+val('sPer')||3,from:+val('sFrom'),to:+val('sTo')||22,maxSeconds:+val('sMax')||90});
+  async saveStatuses(){const r=await post('/api/statuses',{enabled:$('sOn').checked,signup:$('sSign').checked,audienceMode:val('sAud'),channels:lines('sCh'),perDay:+val('sPer')||3,from:+val('sFrom'),to:+val('sTo')||22,maxSeconds:+val('sMax')||90});
     toast(r.ok?'נשמר — מיושם תוך דקה':'שגיאה');if(r.ok){S.statuses=r.statuses;renderMain();}},
   async sendStatus(){if(!confirm('להעלות סטטוס עכשיו?'))return;const r=await post('/api/statuses-send');toast(r.ok?'ייעלה תוך דקה':'שגיאה');if(r.ok){S.statuses=r.statuses;setTimeout(async()=>{try{S.statuses=(await api('/api/state')).statuses;if(sel==='statuses')renderMain();}catch{}},70000);}},
   async sendAds(){if(!confirm('לשלוח פרסומת עכשיו?'))return;const r=await post('/api/ads-send');toast(r.ok?'נשלח — מיושם תוך שניות':'שגיאה');},

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 const CFG = new URL('./status-config.json', import.meta.url);
 const STATE = new URL('./status-state.json', import.meta.url);
 const AUD = new URL('./status-audience.json', import.meta.url);
+const SUBS = new URL('./status-subscribers.json', import.meta.url);
 export const NOW_FLAG = new URL('./status-now', import.meta.url);
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf-8')); } catch { return d; } };
@@ -23,6 +24,8 @@ export function loadStatusCfg() {
     perDay: int(f.perDay ?? process.env.STATUS_PER_DAY, 3, 1, 12),
     from,
     to: to > from ? to : Math.min(24, from + 1),
+    signup: f.signup !== false,                                   // רישום אוטומטי לסטטוס למי שכותב לבוט בפרטי
+    audienceMode: f.audienceMode === 'subscribers' ? 'subscribers' : 'all', // all = מנויים + אנשי קשר + חברי קבוצות; subscribers = רק מנויים
     maxSeconds: int(f.maxSeconds ?? process.env.STATUS_MAX_SECONDS, 90, 10, 300),
   };
 }
@@ -38,6 +41,11 @@ export function makePlan(perDay, from, to, rnd = Math.random) {
   return Array.from({ length: perDay }, (_, i) => Math.round(lo + ((i + 0.5) * (hi - lo)) / perDay)); // גיבוי: פיזור שווה
 }
 
+// 📝 מנויי סטטוס: subs = רשומים, blocked = ביקשו הסרה (לא נרשמים שוב אוטומטית), welcomed = קיבלו הודעת ברוך-הבא (פעם אחת בלבד), hourly = מונה הודעות ברוך-הבא
+export const loadSubs = () => ({ subs: {}, blocked: {}, welcomed: {}, hourly: { at: 0, n: 0 }, ...readJson(SUBS, {}) });
+export const saveSubs = (d) => { try { fs.writeFileSync(SUBS, JSON.stringify(d)); } catch {} };
+export const subscriberJids = () => Object.keys(loadSubs().subs);
+
 export function saveStatusCfg(patch) {
   const cur = loadStatusCfg();
   const next = { ...cur };
@@ -47,6 +55,8 @@ export function saveStatusCfg(patch) {
   if (patch.from !== undefined) next.from = int(patch.from, 9, 0, 23);
   if (patch.to !== undefined) next.to = int(patch.to, 22, 1, 24);
   if (next.to <= next.from) next.to = Math.min(24, next.from + 1);
+  if (patch.signup !== undefined) next.signup = patch.signup !== false;
+  if (patch.audienceMode !== undefined) next.audienceMode = patch.audienceMode === 'subscribers' ? 'subscribers' : 'all';
   if (patch.maxSeconds !== undefined) next.maxSeconds = Math.max(10, Math.min(300, Number(patch.maxSeconds) || 90));
   fs.writeFileSync(CFG, JSON.stringify(next, null, 1));
   return next;
@@ -57,6 +67,8 @@ export function statusStatus() {
   const st = readJson(STATE, {});
   return {
     ...loadStatusCfg(),
+    subscribers: Object.keys(loadSubs().subs).length,
+    blocked: Object.keys(loadSubs().blocked).length,
     sentCount: (st.sent || []).length,
     audience: Object.keys(readJson(AUD, { jids: {} }).jids || {}).length,
     log: (st.log || []).slice(-8).reverse(),

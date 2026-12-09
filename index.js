@@ -45,6 +45,7 @@ import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMed
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
 import { isArchiveGroup, syncArchiveGroups, archiveMessage } from './archive.js';
 import { attachStatusAudience, startStatuses } from './statuses.js';
+import { handleStatusSignup } from './status-signup.js';
 import { startShorts, isShortsGroup } from './shorts.js';
 import { startTgBridge, forwardGroupToBots, connectTgBot, disconnectTgBot, listTgBots } from './tgbridge.js';
 import { publishFromGroup, publishText, isPublishGroup, isPublishContent } from './publish.js';
@@ -4946,6 +4947,8 @@ async function handleChatMessage(sock, botJid, msg) {
           try { return await isSenderAdmin(sock, jid, m.key.participant || jid); } catch { return false; }
         },
       }).catch((e) => console.warn('📣 publish:', String(e?.message || '').slice(0, 120)));
+      // 📝 רישום לסטטוס: הודעה בפרטי לבוט = נרשם (עם הגנות ספאם; ראה status-signup.js)
+      handleStatusSignup(sock, msg).catch((e) => console.warn('📝 status-signup:', String(e?.message || '').slice(0, 120)));
       // מעבדים במקביל — כל הודעה בהקשר תיוג משלה (דיוק מלא גם בעומס)
       const mj = (msg && msg.key && msg.key.remoteJid) || 'none';
       const ms = (msg && msg.key && (msg.key.participant || (msg.key.fromMe ? 'me' : mj))) || '';

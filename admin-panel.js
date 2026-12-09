@@ -277,6 +277,8 @@ const server = http.createServer(async (req, res) => {
     const patch = {};
     if (b.enabled !== undefined) patch.enabled = b.enabled !== false;
     if (Array.isArray(b.channels)) patch.channels = b.channels;
+    if (b.signup !== undefined) patch.signup = b.signup !== false;
+    if (b.audienceMode !== undefined) patch.audienceMode = b.audienceMode;
     if (b.perDay !== undefined) patch.perDay = b.perDay;
     if (b.from !== undefined) patch.from = b.from;
     if (b.to !== undefined) patch.to = b.to;
