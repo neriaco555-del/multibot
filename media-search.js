@@ -80,12 +80,45 @@ export async function searchYouTube(query, max = 3) {
       console.warn('YouTube API נכשל, עובר ל-yt-search:', e.message);
     }
   }
+  let out = [];
   try {
-    return await searchFree(clean, max);
+    out = await searchFree(clean, max);
   } catch (e) {
     console.warn('yt-search נכשל:', e.message);
+  }
+  if (out.length) return out;
+  // גיבוי: חיפוש דרך yt-dlp (יציב יותר כשיוטיוב מגביל את yt-search)
+  try {
+    return await searchYtDlp(clean, max);
+  } catch (e) {
+    console.warn('yt-dlp search נכשל:', (e.message || '').slice(0, 120));
     return [];
   }
+}
+
+async function searchYtDlp(query, max) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const os = await import('node:os');
+  const fs = await import('node:fs');
+  const home = os.homedir();
+  const bin = [`${home}/.local/bin/yt-dlp`, '/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp'].find((x) => fs.existsSync(x)) || 'yt-dlp';
+  const { stdout } = await promisify(execFile)(bin, ['--flat-playlist', '--no-warnings', '-j', `ytsearch${Math.max(max, 5)}:${query}`], { timeout: 45000, maxBuffer: 8 * 1024 * 1024 });
+  return stdout.split('\n').filter(Boolean).slice(0, max).map((l) => {
+    const v = JSON.parse(l);
+    const sec = Number(v.duration) || 0;
+    const m = Math.floor(sec / 60);
+    return {
+      title: v.title,
+      url: v.url || `https://www.youtube.com/watch?v=${v.id}`,
+      thumbnail: v.thumbnails?.[0]?.url || null,
+      author: v.channel || v.uploader || '',
+      duration: sec ? `${m}:${String(sec % 60).padStart(2, '0')}` : '',
+      seconds: sec,
+      views: Number(v.view_count) || 0,
+      live: v.live_status === 'is_live',
+    };
+  });
 }
 
 const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';

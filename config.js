@@ -110,6 +110,8 @@ export const config = {
 
   // --- קבוצת ניהול-על (פקודות מאסטר: פרסם/אמן/סטיקר-יומי/תוכן/קישור) ---
   MGMT_GROUP: process.env.MGMT_GROUP || '120363411454298973@g.us',
+  // קבוצת השליטה בבוט הדילים — ברירת מחדל: קבוצת "מולטי בוט" שהבוט נמצא בה בפועל
+  DEALS_CONTROL_GROUP: process.env.DEALS_CONTROL_GROUP || '120363414036523155@g.us',
   // --- 💼 קבוצת העבודות + פרסום אוטומטי ---
   JOBS_GROUP: (process.env.JOBS_GROUP || '').trim(),
   JOBS_AUTO: String(process.env.JOBS_AUTO || 'true').toLowerCase() !== 'false',
@@ -131,6 +133,8 @@ export const config = {
   // דוגמה: ALLOWED_GROUPS=120363123456789@g.us,120363987654321@g.us
   ALLOWED_GROUPS: (process.env.ALLOWED_GROUPS || '').split(',').map((s) => s.trim()).filter(Boolean),
   // קבוצת "בוט הורדת סרטונים": כל הודעה חופשית בה נחשבת לחיפוש סרטון (בלי צורך ב-!)
+  // קבוצות שהבוט רשאי לכתוב בהן (רק מה שהוגדר במפורש). בכל קבוצה אחרת — שקט מוחלט
+  SEND_GROUPS: (process.env.SEND_GROUPS || '').split(',').map((s) => s.trim()).filter(Boolean),
   MOVIE_GROUP: (process.env.MOVIE_GROUP || '').trim(),
   // מספרים מורשים להוריד סרטונים בפרטי (מופרדים בפסיק)
   MOVIE_PRIVATE_USERS: (process.env.MOVIE_PRIVATE_USERS || '').split(',').map((s) => s.replace(/\D/g, '')).filter(Boolean),
@@ -158,6 +162,15 @@ export const config = {
   // דוגמה: PAIR_PHONE=972501234567 — הקוד יודפס בלוג, מקלידים אותו בוואטסאפ > מכשירים מקושרים
   PAIR_PHONE: (process.env.PAIR_PHONE || '').replace(/\D/g, ''),
 };
+
+// 👑 קבוצת הניהול חייבת להיות ניתנת לכתיבה — אחרת פקודות הניהול לא מקבלות תשובה.
+if (config.MGMT_GROUP && !config.SEND_GROUPS.includes(config.MGMT_GROUP)) {
+  config.SEND_GROUPS.push(config.MGMT_GROUP);
+}
+// 🛒 קבוצת השליטה בדילים (ברירת מחדל: "מולטי בוט") — גם היא חייבת להיות ניתנת לכתיבה.
+if (config.DEALS_CONTROL_GROUP && !config.SEND_GROUPS.includes(config.DEALS_CONTROL_GROUP)) {
+  config.SEND_GROUPS.push(config.DEALS_CONTROL_GROUP);
+}
 
 export function isGroupAllowed(remoteJid, isGroup) {
   if (!isGroup) return true;

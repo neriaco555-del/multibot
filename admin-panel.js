@@ -8,6 +8,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { exec } from 'node:child_process';
 import { saveAdsConfig, adsStatus } from './ads.js';
+import { saveStatusCfg, statusStatus, NOW_FLAG } from './status-config.js';
+import { loadDealsConfig, saveDealsConfig, getDealTargets, saveDealTargets, dealsStatus, previewDeal, listGroups } from './deals.js';
 
 const PORT = Number(process.env.ADMIN_PORT || 3877);
 const HOST = process.env.ADMIN_HOST || '127.0.0.1'; // 0.0.0.0 = גישה מהרשת הביתית (לאפליקציה)
@@ -17,6 +19,8 @@ const STORE = new URL('./bot-store.json', import.meta.url);
 const OPS = new URL('./admin-ops.json', import.meta.url);
 const ENVF = new URL('./.env', import.meta.url);
 const TBF = new URL('./tag-broadcast.json', import.meta.url);
+const STATUSF = new URL('./bot-status.json', import.meta.url);
+const QRF = new URL('./qr.png', import.meta.url);
 
 const TOGGLES = [
   ['antilink', '🔗 הסרת קישורים (3 = העפה)'],
@@ -58,6 +62,35 @@ function tagBroadcastCfg() {
     return { enabled: true, targets: [] };
   }
 }
+const PUBLOG = new URL('./publish-log.json', import.meta.url);
+const PAGEF = new URL('./admin-page.html', import.meta.url);
+const jlist = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => String(x || '').trim()).filter((x) => x.endsWith('@g.us')))];
+function readTB() { try { return JSON.parse(fs.readFileSync(TBF, 'utf-8')) || {}; } catch { return {}; } }
+function writeTB(patch) { const j = { ...readTB(), ...patch, at: Date.now() }; fs.writeFileSync(TBF, JSON.stringify(j)); return j; }
+function publishCfg() {
+  const j = readTB();
+  const sources = jlist(j.sources);
+  let log = [];
+  try { log = JSON.parse(fs.readFileSync(PUBLOG, 'utf-8')) || []; } catch {}
+  return {
+    publishEnabled: j.publishEnabled !== false,
+    sources,
+    targets: jlist(j.targets).filter((t) => !sources.includes(t)),
+    gapSec: Math.min(60, Math.max(1, Number(j.gapSec) || 3)),
+    log: log.slice(-10).reverse(),
+  };
+}
+function botStatus() {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(STATUSF, 'utf-8')) || {}; } catch {}
+  const hb = Number(s.heartbeat || s.at || 0);
+  return {
+    ...s,
+    connected: !!s.connected,
+    stale: !hb || Date.now() - hb > 180000,
+    heartbeatAge: hb ? Math.max(0, Math.round((Date.now() - hb) / 1000)) : null,
+  };
+}
 function send(res, code, obj, type = 'application/json') {
   const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': `${type}; charset=utf-8` });
@@ -89,7 +122,21 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/') {
     if (!auth(req, url)) return send(res, 401, 'nope');
-    return send(res, 200, PAGE.replaceAll('__TOKEN__', TOKEN), 'text/html');
+    let page = PAGE;
+    if (!url.searchParams.has('classic')) {
+      try { page = fs.readFileSync(PAGEF, 'utf-8'); } catch {}
+    }
+    return send(res, 200, page.replaceAll('__TOKEN__', TOKEN), 'text/html');
+  }
+  if (url.pathname === '/qr.png') {
+    if (!auth(req, url)) return send(res, 401, 'nope');
+    try {
+      const buf = fs.readFileSync(QRF);
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store, max-age=0' });
+      return res.end(buf);
+    } catch {
+      return send(res, 404, { ok: false, error: 'no qr' });
+    }
   }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { ok: false });
   if (!auth(req, url)) return send(res, 401, { ok: false, error: 'auth' });
@@ -164,7 +211,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     privates.sort((a, b) => b.lastMsg - a.lastMsg);
-    return send(res, 200, { ok: true, groups, knownGroups, privates, allowedGroups: allowed, tagBroadcast: tagBroadcastCfg(), ads: adsStatus(), now: Date.now() });
+    return send(res, 200, { ok: true, groups, knownGroups, dealGroups: listGroups(), privates, allowedGroups: allowed, tagBroadcast: tagBroadcastCfg(), publish: publishCfg(), ads: adsStatus(), deals: dealsStatus(), statuses: statusStatus(), dealTargets: getDealTargets(), bot: botStatus(), now: Date.now() });
   }
 
   if (url.pathname === '/api/tag-broadcast' && req.method === 'POST') {
@@ -173,8 +220,39 @@ const server = http.createServer(async (req, res) => {
     const targets = Array.isArray(b.targets)
       ? [...new Set(b.targets.map((s) => String(s || '').trim()).filter((s) => s.endsWith('@g.us')))]
       : [];
-    fs.writeFileSync(TBF, JSON.stringify({ enabled, targets, at: Date.now() }));
+    writeTB({ enabled, targets });
     return send(res, 200, { ok: true, tagBroadcast: { enabled, targets } });
+  }
+
+  // 📣 קבוצת פרסום: שינוי חד-קבוצתי (source/target) או הגדרות כלליות (enabled/gapSec). נכנס לתוקף מיד, בלי הפעלה מחדש.
+  if (url.pathname === '/api/publish' && req.method === 'POST') {
+    const b = await readBody(req);
+    const cur = publishCfg();
+    let sources = cur.sources, targets = cur.targets;
+    const jid = String(b.jid || '').trim();
+    if (jid.endsWith('@g.us')) {
+      if (b.source !== undefined) {
+        sources = b.source ? [...new Set([...sources, jid])] : sources.filter((x) => x !== jid);
+        if (b.source) targets = targets.filter((x) => x !== jid); // מקור לא יכול להיות גם יעד
+      }
+      if (b.target !== undefined) {
+        targets = b.target ? [...new Set([...targets, jid])] : targets.filter((x) => x !== jid);
+        if (b.target) sources = sources.filter((x) => x !== jid);
+      }
+    }
+    const patch = { sources, targets };
+    if (b.publishEnabled !== undefined) patch.publishEnabled = b.publishEnabled !== false;
+    if (b.gapSec !== undefined) patch.gapSec = Math.min(60, Math.max(1, Number(b.gapSec) || 3));
+    writeTB(patch);
+    return send(res, 200, { ok: true, publish: publishCfg() });
+  }
+
+  if (url.pathname === '/api/publish-send' && req.method === 'POST') {
+    const b = await readBody(req);
+    const text = String(b.text || '').trim();
+    if (!text) return send(res, 400, { ok: false, error: 'ריק' });
+    pushOp({ op: 'publishText', text });
+    return send(res, 200, { ok: true, note: 'נשלח לתור — יישום עד דקה' });
   }
 
   if (url.pathname === '/api/ads' && req.method === 'POST') {
@@ -193,9 +271,64 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true, ads: adsStatus() });
   }
 
+  // 📲 סטטוסים: ערוצי יוטיוב, שעות העלאה, אורך מקסימלי. הבוט קורא את ההגדרות מחדש בכל דקה.
+  if (url.pathname === '/api/statuses' && req.method === 'POST') {
+    const b = await readBody(req);
+    const patch = {};
+    if (b.enabled !== undefined) patch.enabled = b.enabled !== false;
+    if (Array.isArray(b.channels)) patch.channels = b.channels;
+    if (b.perDay !== undefined) patch.perDay = b.perDay;
+    if (b.from !== undefined) patch.from = b.from;
+    if (b.to !== undefined) patch.to = b.to;
+    if (b.maxSeconds !== undefined) patch.maxSeconds = b.maxSeconds;
+    saveStatusCfg(patch);
+    return send(res, 200, { ok: true, statuses: statusStatus() });
+  }
+  if (url.pathname === '/api/statuses-send' && req.method === 'POST') {
+    fs.writeFileSync(NOW_FLAG, String(Date.now()));
+    return send(res, 200, { ok: true, statuses: statusStatus(), note: 'הבוט יעלה סטטוס תוך דקה' });
+  }
+
   if (url.pathname === '/api/ads-send' && req.method === 'POST') {
     pushOp({ op: 'sendAd' });
     return send(res, 200, { ok: true, note: 'נשלח — הבוט מיישם עד דקה' });
+  }
+
+  if (url.pathname === '/api/deals' && req.method === 'POST') {
+    const b = await readBody(req);
+    const patch = {};
+    if (b.enabled !== undefined) patch.enabled = b.enabled !== false;
+    if (b.maxPrice !== undefined) patch.maxPrice = Number(b.maxPrice) || 50;
+    if (b.intervalMinutes !== undefined) patch.intervalMinutes = Number(b.intervalMinutes) || 240;
+    if (b.maxPerDay !== undefined) patch.maxPerDay = Number(b.maxPerDay) || 2;
+    if (Array.isArray(b.activeHours) && b.activeHours.length >= 2) {
+      patch.activeHours = [Number(b.activeHours[0]) || 0, Number(b.activeHours[1]) || 24];
+    }
+    if (Array.isArray(b.queries)) patch.queries = b.queries.map((q) => String(q || '').trim()).filter(Boolean);
+    if (b.header !== undefined) patch.header = String(b.header || '');
+    if (b.footer !== undefined) patch.footer = String(b.footer || '');
+    if (b.sendDelayMs !== undefined) patch.sendDelayMs = Number(b.sendDelayMs) || 2500;
+    saveDealsConfig(patch);
+    if (Array.isArray(b.targets)) {
+      saveDealTargets({ targets: b.targets, enabled: b.targetsEnabled !== false });
+    } else if (b.targetsEnabled !== undefined) {
+      saveDealTargets({ enabled: b.targetsEnabled !== false });
+    }
+    return send(res, 200, { ok: true, deals: dealsStatus(), dealTargets: getDealTargets() });
+  }
+
+  if (url.pathname === '/api/deals-send' && req.method === 'POST') {
+    pushOp({ op: 'sendDeal' });
+    return send(res, 200, { ok: true, note: 'נשלח — הבוט מיישם עד דקה' });
+  }
+
+  if (url.pathname === '/api/deals-preview' && req.method === 'POST') {
+    try {
+      const r = await previewDeal();
+      return send(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return send(res, 200, { ok: false, error: String(e?.message || e) });
+    }
   }
 
   if (url.pathname === '/api/op' && req.method === 'POST') {
@@ -216,19 +349,19 @@ const server = http.createServer(async (req, res) => {
     if (b.action === 'remove') list = list.filter((x) => x !== jid);
     env = env.replace(/^ALLOWED_GROUPS=.*$/m, `ALLOWED_GROUPS=${list.join(',')}`);
     fs.writeFileSync(ENVF, env);
-    exec('systemctl --user restart whatsapp-ai-bot.service');
+    exec('sudo -n systemctl restart wa-multibot');
     return send(res, 200, { ok: true, allowedGroups: list, note: 'הבוט מופעל מחדש' });
   }
 
   if (url.pathname === '/api/logs') {
-    exec('journalctl --user -u whatsapp-ai-bot.service --since "30 min ago" --no-pager 2>&1 | tail -60', (e, out) => {
+    exec('sudo -n journalctl -u wa-multibot --since "30 min ago" --no-pager 2>&1 | tail -80', (e, out) => {
       send(res, 200, { ok: true, logs: String(out || '').slice(-8000) }, 'application/json');
     });
     return;
   }
 
   if (url.pathname === '/api/restart' && req.method === 'POST') {
-    exec('systemctl --user restart whatsapp-ai-bot.service');
+    exec('sudo -n systemctl restart wa-multibot');
     return send(res, 200, { ok: true });
   }
 
@@ -256,6 +389,15 @@ pre{background:#000;padding:8px;border-radius:8px;max-height:220px;overflow:auto
 .warn{background:#2a1500;border-radius:8px;padding:6px;margin:4px 0;font-size:13px}
 </style></head><body>
 <h1>🤖 ניהול הבוט</h1>
+<div class="card"><h2>📱 חיבור לוואטסאפ</h2>
+<div id="botStatus" class="small">בודק...</div>
+<div id="qrWrap" style="display:none;text-align:center;margin-top:8px">
+<img id="qrImg" alt="QR" style="width:260px;max-width:100%;border-radius:12px;background:#fff;padding:6px">
+<div class="small">סרוק בוואטסאפ → מכשירים מקושרים → קשר מכשיר</div>
+</div>
+<div style="margin-top:8px"><button class="green" onclick="restart()">🔄 הפעל בוט מחדש</button>
+<button class="gray" onclick="load()">רענן סטטוס</button></div>
+<div class="small" id="botMeta" style="margin-top:6px"></div></div>
 <div class="card"><label>קבוצה:</label><select id="g"></select>
 <div class="small" id="ginfo"></div></div>
 <div class="card"><h2>🛡️ מסננים</h2><div id="toggles"></div>
@@ -304,6 +446,25 @@ pre{background:#000;padding:8px;border-radius:8px;max-height:220px;overflow:auto
 <button class="green" onclick="saveAds()">שמור הגדרות פרסום</button>
 <button onclick="sendAds()">שלח עכשיו</button>
 <div class="small" id="adsInfo"></div></div>
+<div class="card"><h2>🛒 דילים אוטומטיים — AliExpress</h2>
+<div class="small">שולח מוצר אקראי עד תקרת מחיר לקבוצות שנבחרו. הבחירה כאן נשמרת ולא דורשת הפעלה מחדש. הפקודות <b>!דילים</b> זמינות גם בקבוצת הניהול.</div>
+<div class="row"><span>פעיל</span><input type="checkbox" class="switch" id="dealsOn"></div>
+<div class="row"><span>תקרת מחיר (₪)</span><input type="number" id="dealsMaxPrice" min="1" max="5000" style="width:100px"></div>
+<div class="row"><span>מרווח (דק׳)</span><input type="number" id="dealsInterval" min="15" max="1440" style="width:90px"></div>
+<div class="row"><span>מקסימום ביום</span><input type="number" id="dealsMaxPerDay" min="1" max="20" style="width:90px"></div>
+<div class="row"><span>שעות פעילות</span><input type="number" id="dealsFrom" min="0" max="23" style="width:70px"> עד <input type="number" id="dealsTo" min="0" max="24" style="width:70px"></div>
+<div class="row"><span>כותרת</span><input type="text" id="dealsHeader"></div>
+<div class="row"><span>שורת סיום</span><input type="text" id="dealsFooter"></div>
+<div class="small">שאילתות חיפוש (שורה לכל אחת) — מחפש בכל אחת ובוחר מוצר אקראי:</div>
+<textarea id="dealsQueries" rows="4"></textarea>
+<div class="row"><span>שליחה לקבוצות</span><input type="checkbox" class="switch" id="dealsTargetsOn"></div>
+<div class="small">בחר קבוצות (✅ = יקבלו דילים):</div>
+<div id="dealsTargets" style="max-height:300px;overflow:auto"></div>
+<button class="green" onclick="saveDeals()">שמור דילים</button>
+<button onclick="sendDeals()">שלח דיל עכשיו</button>
+<button class="gray" onclick="previewDeals()">תצוגה מקדימה</button>
+<div class="small" id="dealsInfo"></div>
+<pre id="dealsPreview" style="display:none"></pre></div>
 <div class="card"><h2>📋 לוג</h2><button onclick="logs()">רענן</button>
 <button class="gray" onclick="restart()">הפעל בוט מחדש</button><pre id="log"></pre></div>
 <script>
@@ -318,7 +479,14 @@ g.innerHTML=S.groups.map(x=>'<option value="'+x.jid+'">'+(x.live?'🟢 ':'⚪ ')
 if(!cur&&S.groups[0])cur=S.groups[0].jid;g.value=cur;render();
 const a=document.getElementById('allowed');
 a.innerHTML=(S.knownGroups||[]).map(k=>'<div class="row"><span>'+esc(k.subject||k.jid)+'<br><span class="mono">'+k.jid+'</span></span>'+(k.allowed?'<button class="red" onclick="allowed(\\'remove\\',\\''+k.jid+'\\')">הסר</button>':'<button class="green" onclick="allowed(\\'add\\',\\''+k.jid+'\\')">אשר ✅</button>')+'</div>').join('')||'<span class="small">אין עדיין (סריקה פעם בשעה)</span>';
-a.innerHTML+='<div class="small">ידני ('+S.allowedGroups.length+'):</div>'+S.allowedGroups.filter(j=>!(S.knownGroups||[]).some(k=>k.jid===j)).map(j=>'<div class="row"><span class="mono">'+j+'</span><button class="red" onclick="allowed(\\'remove\\',\\''+j+'\\')">הסר</button></div>').join('')||'';renderTB();renderAds();}
+a.innerHTML+='<div class="small">ידני ('+S.allowedGroups.length+'):</div>'+S.allowedGroups.filter(j=>!(S.knownGroups||[]).some(k=>k.jid===j)).map(j=>'<div class="row"><span class="mono">'+j+'</span><button class="red" onclick="allowed(\\'remove\\',\\''+j+'\\')">הסר</button></div>').join('')||'';renderBot(S.bot||{});renderTB();renderAds();renderDeals();}
+function renderBot(B){B=B||{};const st=B.state||'unknown';
+const names={connected:'מחובר לוואטסאפ ✅',qr:'ממתין לסריקת QR 📷',connecting:'מתחבר...',reconnecting:'מתחבר מחדש...',logged_out:'מנותק — נדרש QR ⛔',unknown:'מצב לא ידוע ❓'};
+let line=names[st]||st;if(B.stale&&st==='connected')line='הבוט לא מדווח (אין דופק) ⚠️';
+document.getElementById('botStatus').innerHTML='<b>'+esc(line)+'</b>'+(B.userName?' · '+esc(B.userName):'')+(B.user?'<br><span class="mono" dir="ltr">'+esc(B.user)+'</span>':'');
+const qr=document.getElementById('qrWrap');if(st==='qr'){qr.style.display='block';document.getElementById('qrImg').src='/qr.png?token='+encodeURIComponent(T)+'&t='+Date.now();}else{qr.style.display='none';}
+const parts=[];if(B.connectedAt)parts.push('מחובר מאז: '+new Date(B.connectedAt).toLocaleString('he-IL'));if(B.heartbeatAge!=null)parts.push('דופק: לפני '+B.heartbeatAge+' שנ׳');if(B.uptime)parts.push('זמן ריצה: '+Math.floor(B.uptime/3600)+'ש׳ '+Math.floor((B.uptime%3600)/60)+'ד׳');if(B.error)parts.push('שגיאה: '+B.error);
+document.getElementById('botMeta').textContent=parts.join(' · ');}
 function renderTB(){const TB=S.tagBroadcast||{enabled:true,targets:[]};const ts=TB.targets||[];
 document.getElementById('tbOn').checked=TB.enabled!==false;
 document.getElementById('tbList').innerHTML=(S.knownGroups||[]).map(k=>'<div class="row"><span>'+esc(k.subject||k.jid)+'<br><span class="mono">'+k.jid+'</span></span><input type="checkbox" class="switch tbj" data-jid="'+k.jid+'"'+(ts.indexOf(k.jid)>=0?' checked':'')+'></div>').join('')||'<span class="small">אין עדיין קבוצות מוכרות (סריקה פעם בשעה)</span>';
@@ -354,6 +522,37 @@ if(!r.ok){alert('שגיאה');return;}alert('הגדרות הפרסום נשמר�
 async function sendAds(){if(!confirm('לשלוח פרסומת עכשיו לכל הקבוצות המסומנות?'))return;
 const r=await api('/api/ads-send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
 alert(r.ok?'נשלח — הבוט מיישם עד דקה':'שגיאה');}
+function renderDeals(){const D=S.deals||{};const T=S.dealTargets||{enabled:true,targets:[]};const ts=T.targets||[];
+document.getElementById('dealsOn').checked=D.enabled!==false;
+document.getElementById('dealsMaxPrice').value=D.maxPrice||50;
+document.getElementById('dealsInterval').value=D.intervalMinutes||240;
+document.getElementById('dealsMaxPerDay').value=D.maxPerDay||2;
+document.getElementById('dealsFrom').value=(D.activeHours||[9,23])[0];
+document.getElementById('dealsTo').value=(D.activeHours||[9,23])[1];
+document.getElementById('dealsHeader').value=D.header||'';
+document.getElementById('dealsFooter').value=D.footer||'';
+document.getElementById('dealsQueries').value=(D.queries||[]).join('\\n');
+document.getElementById('dealsTargetsOn').checked=T.enabled!==false;
+document.getElementById('dealsTargets').innerHTML=(S.dealGroups||S.knownGroups||[]).map(k=>'<div class="row"><span>'+esc(k.subject||k.jid)+'<br><span class="mono">'+k.jid+'</span></span><input type="checkbox" class="switch dtj" data-jid="'+k.jid+'"'+(ts.indexOf(k.jid)>=0?' checked':'')+'></div>').join('')||'<span class="small">אין קבוצות חיות (רענון פעם ב-6 שעות)</span>';
+const last=D.lastPostAt?new Date(D.lastPostAt).toLocaleString('he-IL'):'אף פעם';
+const err=D.lastError?' · שגיאה: '+D.lastError:'';
+document.getElementById('dealsInfo').textContent='קבוצות: '+ts.length+' · נשלח היום: '+(D.todayCount||0)+'/'+(D.maxPerDay||2)+' · אחרון: '+last+err;}
+async function saveDeals(){const ts=[];document.querySelectorAll('.dtj').forEach(i=>{if(i.checked)ts.push(i.dataset.jid);});
+const queries=document.getElementById('dealsQueries').value.split('\\n').map(s=>s.trim()).filter(Boolean);
+const body={enabled:document.getElementById('dealsOn').checked,maxPrice:+document.getElementById('dealsMaxPrice').value||50,
+intervalMinutes:+document.getElementById('dealsInterval').value||240,maxPerDay:+document.getElementById('dealsMaxPerDay').value||2,
+activeHours:[+document.getElementById('dealsFrom').value||0,+document.getElementById('dealsTo').value||24],
+queries:queries,header:document.getElementById('dealsHeader').value,footer:document.getElementById('dealsFooter').value,
+targets:ts,targetsEnabled:document.getElementById('dealsTargetsOn').checked};
+const r=await api('/api/deals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+if(!r.ok){alert('שגיאה');return;}alert('הגדרות הדילים נשמרו ('+ts.length+' קבוצות)');await load();}
+async function sendDeals(){if(!confirm('לשלוח דיל אקראי עכשיו לכל הקבוצות המסומנות?'))return;
+const r=await api('/api/deals-send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
+alert(r.ok?'נשלח — הבוט מיישם עד דקה':'שגיאה');}
+async function previewDeals(){const box=document.getElementById('dealsPreview');box.style.display='block';box.textContent='מביא מוצר לדוגמה...';
+const r=await api('/api/deals-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
+if(!r.ok){box.textContent='שגיאה: '+(r.error||'לא נמצא מוצר');return;}
+box.textContent=(r.caption||'')+'\\n\\n(קישור לתמונה: '+(r.product&&r.product.img||'')+')';}
 function esc(s){return String(s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
 function G(){return S.groups.find(x=>x.jid===cur)||{};}
 function renderPrivates(){const q=(document.getElementById('psearch').value||'').trim();document.getElementById('privates').innerHTML=(S.privates||[]).filter(p=>!q||(p.name||'').includes(q)||p.jid.includes(q)).map(p=>'<div class="row"><span>'+esc(p.name||p.jid)+'<br><span class="mono">'+p.jid+'</span></span>'+(p.muted?'<button class="green" onclick="privOp(\\''+p.jid+'\\',\\'unmuteChat\\')">הדלק 🔔</button>':'<button class="red" onclick="privOp(\\''+p.jid+'\\',\\'muteChat\\')">כבה 🔕</button>')+'</div>').join('')||'<span class="small">אין עדיין</span>';}

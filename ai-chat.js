@@ -344,13 +344,9 @@ export async function chatAI(prompt, history = [], opts = {}) {
     errors.push(`Pollinations: ${e.message}`);
   }
 
-  return {
-    text:
-      '😢 כל שירותי ה-AI נכשלו כרגע.\n' +
-      (errors.length ? `פירוט: ${errors.join(' | ').slice(0, 300)}\n` : '') +
-      'נסה שוב בעוד דקה, או הגדר מפתח חינמי (GROQ / GEMINI) ב-.env.',
-    provider: 'error',
-  };
+  // כשל מלא: שותקים (בלי הודעת שגיאה לצ'אט) ורק רושמים בלוג
+  console.warn('AI failed:', errors.join(' | ').slice(0, 300));
+  return { text: '', provider: 'error' };
 }
 
 /**

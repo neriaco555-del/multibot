@@ -242,7 +242,7 @@ async function ytAudioViaYtDlp(videoUrl, maxMB = 30) {
 }
 
 /* ---------- הורדת וידאו מיוטיוב (MP4 עם וידאו מובטח, ניסיונות 720→480→360) ---------- */
-export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
+async function videoYTViaYtDlp(videoUrl, maxMB = 50) {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ytdlv-'));
   try {
     // 1. כותרת בלבד (מהיר, בלי הורדה)
@@ -525,4 +525,11 @@ export async function downloadVideoFromUrl(videoUrl, maxMB = 15) {
     catch (e) { console.warn('🤖 טלגרם (וידאו) נכשל, עובר ל-yt-dlp:', String(e?.message || '').slice(0, 80)); }
   }
   return videoViaYtDlp(videoUrl, maxMB);
+}
+
+// וידאו מיוטיוב (שורטים/סטטוסים): קודם בוטי טלגרם, ו-yt-dlp כגיבוי
+export async function downloadYouTubeVideo(videoUrl, maxMB = 50) {
+  try { return await tgDownload(videoUrl, { audio: false, maxMB }); }
+  catch (e) { console.warn('🤖 טלגרם (וידאו יוטיוב) נכשל, עובר ל-yt-dlp:', String(e?.message || '').slice(0, 80)); }
+  return videoYTViaYtDlp(videoUrl, maxMB);
 }
