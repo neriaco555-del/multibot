@@ -49,6 +49,11 @@ const ENGAGE_MS = 3 * 60 * 1000; // חלון "ממשיכים לדבר איתו"
 const engaged = new Map(); // `${jid}|${sender}` -> זמן הפנייה האחרונה
 const engageKey = (jid, sender) => `${jid}|${sender}`;
 
+/** מסיר שם בוט מתחילת הודעה ("בוט תכין לי...", "היי מולטי, ...") כדי שהניתוב יראה רק את הבקשה. */
+export function stripBotName(t) {
+  return String(t || '').replace(/^\s*(?:היי|הי|שלום|אהלן|הלו|יו|נו)?[\s,]*(?:מולטי(?:[\s-]?בוט)?|בוט|עוזר(?:ת)?)(?![\p{L}\p{N}])[\s,:!\-—]*/iu, '').trim();
+}
+
 /** מסיר את שם הבוט מהטקסט (כדי שהניתוב יראה רק את הבקשה). */
 function stripName(t) {
   return t.replace(NAME_LEAD_RE, '').replace(NAME_RE, ' ').replace(/\s{2,}/g, ' ').trim();

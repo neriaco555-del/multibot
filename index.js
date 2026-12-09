@@ -43,7 +43,7 @@ import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, 
 import { hasBlockedLink, hasCurse, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
-import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, buildTable, renderTablePng, tableToText } from './assistant.js';
+import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText } from './assistant.js';
 import { isArchiveGroup, syncArchiveGroups, archiveMessage } from './archive.js';
 import { attachStatusAudience, startStatuses } from './statuses.js';
 import { handleStatusSignup } from './status-signup.js';
@@ -3047,6 +3047,11 @@ async function handleChatMessage(sock, botJid, msg) {
         }
         // הסר תיוג @בוט / קריאת שם מהטקסט אם יש + תווים בלתי-נראים (וואטסאפ מוסיפה סימני כיווניות)
         text = text.replace(/@\d+/g, '').replace(/מולטי[\s-]?בוט/gi, '').replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').replace(/[\u05be\u2013\u2014]/g, '-').trim();
+        // בקבוצת עוזר: "בוט תכין לי טבלה..." — מסירים את השם כדי שלא ייתפס כ"בוט <שאלה>" (צ'אט ישיר בלי ניתוב)
+        if (isGroup && isAssistantGroup(remoteJid)) {
+          const _sn = stripBotName(text);
+          if (_sn) text = _sn;
+        }
         // 🎯 קבוצת שירים/סרטונים: רק מספר בחירה / "עוד" / פקודת שיר/סרט. כל השאר — שקט (בלי AI ובלי פקודות אחרות)
         if (isGroup && isRestrictedGroup(remoteJid) && !/^(\d+|עוד|עוד תוצאות|more|next|(?:שיר|מוזיקה|song|music|נגן|סרט|הורד-סרטון|הורד-וידאו|הורד סרטון|הורד וידאו|download-video|וידאו|סרטון|video)(?=\s|:|$)|https?:\/\/\S+)/i.test(text)) {
           return;
