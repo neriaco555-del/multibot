@@ -8,11 +8,13 @@
 //  • הגנת הצפה: יותר מ-6 הודעות בדקה — מתעלמים שעה; תקרת מנויים; רק צ'אט פרטי אמיתי (לא קבוצות/ערוצים/סטטוסים/עצמי/היסטוריה)
 //  • הסרה בכל רגע ("הסר") — לא נרשם מחדש אלא אם יבקש בעצמו ("סטטוס")
 import fs from 'node:fs';
+import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { loadStatusCfg, loadSubs, saveSubs } from './status-config.js';
 
 const LIDMAP = new URL('./lid-map.json', import.meta.url);
 const STICKER = new URL('./assets/status-sticker.webp', import.meta.url);
 const CONTACT = String(process.env.STATUS_CONTACT || '972555655217').replace(/\D/g, '');   // מספר לשאלות / משוב / עזרה
+const OWNER = '972555655217';   // הבעלים: סטיקר שהוא שולח לבוט בפרטי הופך לסטיקר הרישום
 const MAX_SUBS = 3000;
 const OUT_PER_HOUR = 60, OUT_GAP_MS = 3000;
 const FLOOD_MSGS = 6, FLOOD_MS = 60_000, FLOOD_BAN_MS = 60 * 60_000;
@@ -90,6 +92,23 @@ export async function handleStatusSignup(sock, msg) {
   arr.push(now); recent.set(rj, arr);
   if (arr.length > FLOOD_MSGS) { banned.set(rj, now + FLOOD_BAN_MS); pending.delete(rj); console.log(`📝 סטטוס-רישום: הצפה מ-${rj} — מתעלמים שעה`); return; }
   if (recent.size > 5000) for (const [k, v] of recent) if (!v.some((t) => now - t < FLOOD_MS)) recent.delete(k);
+
+  // 🎨 הבעלים שולח סטיקר לבוט בפרטי → נשמר כסטיקר שנשלח אחרי רישום לסטטוס
+  if (m.stickerMessage) {
+    const own = phoneJid(msg);
+    if (own && own.split('@')[0] === OWNER) {
+      try {
+        const buf = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage });
+        if (!buf?.length || buf.length > 500 * 1024) throw new Error('size');
+        const tmp = new URL('./assets/status-sticker.tmp', import.meta.url);
+        fs.writeFileSync(tmp, buf); fs.renameSync(tmp, STICKER);
+        console.log(`📝 סטיקר הרישום עודכן (${buf.length}B)`);
+        say(sock, rj, { text: 'הסטיקר נשמר ✅ מעכשיו הוא יישלח אחרי כל רישום לסטטוס' });
+        say(sock, rj, { sticker: buf });
+      } catch (e) { console.warn('📝 סטיקר: שמירה נכשלה:', String(e?.message || '').slice(0, 80)); say(sock, rj, { text: 'לא הצלחתי לשמור את הסטיקר, נסה לשלוח שוב' }); }
+    }
+    return;
+  }
 
   const text = textOf(msg);
   const waiting = pending.get(rj);
