@@ -39,6 +39,7 @@ import {
   cityTime, dice, coin, pickOne, genPassword, randNum, randColor, dateHe, countdown,
   shabbatTimes, stockPrice, shortenUrl, earthquakes, airQuality, resolveIndexSymbol,
 } from './more.js';
+import { config } from './config.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.SITE_PORT || process.env.PORT || 3002);
@@ -376,7 +377,7 @@ ${String(s2).trim().slice(0, 1500)}
     } catch {}
     let answer = '';
     try {
-      let prompt = `אתה מולטי בוט, עוזר קהילתי חם בעברית. ענה קצר (עד 4 משפטים).`;
+      let prompt = `אתה מולטי בוט, עוזר קהילתי חם בעברית, נוצר על ידי ${config.BOT_CREATOR}. ענה קצר (עד 4 משפטים).`;
       if (histArr.length) prompt += `\nשיחה אחרונה:\n${histArr.join('\n')}\n\n`;
       prompt += `${job.from} שואל: ${q}`;
       const res = await Promise.race([

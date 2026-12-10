@@ -144,6 +144,8 @@ export const config = {
   MOVIE_WA_SEND_MB: Math.max(5, Math.min(100, parseInt(process.env.MOVIE_WA_SEND_MB || '16', 10) || 16)),
   // שם הבוט לתפריטים
   BOT_NAME: process.env.BOT_NAME || 'בוט AI 🤖',
+  // 👑 מי בנה את הבוט — מוצג בתשובה ל"מי יצר אותך"
+  BOT_CREATOR: process.env.BOT_CREATOR || 'נריה כהן',
   // --- מודל חינמי/PRO: מכסת תשובות AI יומית למשתמש לא-מנוי בקבוצות ---
   FREE_DAILY_LIMIT: parseInt(process.env.FREE_DAILY_LIMIT || '20', 10) || 20,
   // --- שורת פרו בראש כל הודעה (ריק ב-.env = בלי שורה; שים לב: מחרוזת ריקה תקפה!) ---
