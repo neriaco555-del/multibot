@@ -76,6 +76,11 @@ function cleanName(t) {
 
 const menuText = (name, perDay) => `נרשמת, ${name}! 📲\nמעכשיו תראה את הסטטוסים של הבוט (עד ${perDay} ביום).\n\nאפשרויות:\n• לצאת מהרשימה — כתוב כאן: הסר\n• שאלה או משוב — פנה ל-${CONTACT.replace(/^972/, '0')}: https://wa.me/${CONTACT}`;
 
+/** הודעת פתיחה — נשלחת פעם אחת לכל מספר חדש שכותב לבוט בפרטי */
+const introText = () => `היי! 👋 הגעת ל*מולטי בוט*.\n\nיש שתי אפשרויות:\n1️⃣ להשתמש בבוט בקבוצה — צריך להוסיף אותו לקבוצה, ולכל שאלה לפנות לבעלים: *${CONTACT.replace(/^972/, '0')}*\n2️⃣ לקבל את הסטטוסים של הבוט — פשוט כתוב לי כאן כל הודעה, ואשאל אותך איך קוראים לך\n\nלפנייה ישירה: https://wa.me/${CONTACT}`;
+const groupText = () => `לשימוש בבוט בקבוצה:\n• הוסף את הבוט כחבר בקבוצה (ולפעולות ניהול — גם כמנהל)\n• לכל שאלה או בעיה פנה לבעלים: *${CONTACT.replace(/^972/, '0')}*\nhttps://wa.me/${CONTACT}\n\nרוצה לקבל את הסטטוסים של הבוט? פשוט כתוב לי כאן כל הודעה 🙂`;
+
+
 export async function handleStatusSignup(sock, msg) {
   const cfg = loadStatusCfg();
   if (!cfg.signup || !msg?.key || msg.key.fromMe) return;
@@ -112,13 +117,31 @@ export async function handleStatusSignup(sock, msg) {
 
   const text = textOf(msg);
   const waiting = pending.get(rj);
-  const isTrigger = TRIGGER.test(text);
   const isOptOut = OPT_OUT.test(text);
-  if (!isTrigger && !isOptOut && !(waiting && now - waiting.at < NAME_TTL)) return;   // לא קשור לסטטוס — לא עונים בכלל
-
   const pn = phoneJid(msg);
   if (!pn) return;                                                          // אין מספר טלפון — אי אפשר לשלוח לו סטטוס
+  const isOwnerPn = pn.split('@')[0] === OWNER;
   const d = loadSubs();
+
+  // 👋 פתיחה חד-פעמית לכל מספר חדש (לא לבעלים) — שתי אפשרויות
+  d.welcomed = d.welcomed || {};
+  if (!isOwnerPn && !isOptOut && !waiting && !d.subs[pn] && !d.welcomed[pn]) {
+    d.welcomed[pn] = now;
+    saveSubs(d);
+    console.log(`📝 פתיחה נשלחה ל-${pn}`);
+    say(sock, rj, { text: introText() });
+    return;
+  }
+
+  // 1️⃣ בחר "להוסיף לקבוצה" — הסבר קצר
+  if (!isOwnerPn && !waiting && /^(1|1️⃣|קבוצה|לצרף|צרף|הוסף|הוספה)$/i.test(text)) {
+    say(sock, rj, { text: groupText() });
+    return;
+  }
+
+  // כל הודעה בפרטי (ממי שאינו הבעלים) מתחילה את זרימת הסטטוסים
+  const isTrigger = TRIGGER.test(text) || !isOwnerPn;
+  if (!isTrigger && !isOptOut && !(waiting && now - waiting.at < NAME_TTL)) return;   // לא קשור לסטטוס — לא עונים בכלל
 
   if (isOptOut) {                                                           // 🚪 הסרה
     pending.delete(rj);
@@ -129,7 +152,7 @@ export async function handleStatusSignup(sock, msg) {
     return;
   }
 
-  if (waiting && now - waiting.at < NAME_TTL && !isTrigger) {               // ✍️ זו התשובה עם השם
+  if (waiting && now - waiting.at < NAME_TTL && !TRIGGER.test(text)) {     // ✍️ זו התשובה עם השם (כל טקסט — גם בלי מילת סטטוס)
     const name = cleanName(text);
     if (!name) {
       if (++waiting.bad >= 2) { pending.delete(rj); cooldown.set(rj, now + NAME_COOLDOWN); return; }
