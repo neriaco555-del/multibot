@@ -365,7 +365,7 @@ export function normalizeNaturalCommand(input) {
 
 /* ---------- 🤖 ניתוב AI: טקסט חופשי → פקודה קנונית ---------- */
 
-import { chatAI, PERSONA } from './ai-chat.js';
+import { chatAI, PERSONA, CREATOR_Q, CREATOR_LINE } from './ai-chat.js';
 import { enrichWithSearch } from './web-search.js';
 
 // מילים ראשונות של פקודות קיימות — עליהן לא מפעילים AI (כולל כל פקודות המנהלים!)
@@ -581,6 +581,8 @@ export async function aiUnderstand(input, ctx = {}) {
 export async function aiChat(input, ctx = {}) {
   const t = (input || '').trim();
   if (!t) return '';
+  // 👑 "מי יצר אותך" — משפט קבוע, בלי מודל (שלא ימציא יוצר)
+  if (CREATOR_Q.test(t)) return CREATOR_LINE;
   const hist = normHistory(ctx);
   const bits = [];
   if (ctx.sender) bits.push(`שם המשתמש: ${ctx.sender}`);
