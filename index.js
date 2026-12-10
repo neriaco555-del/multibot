@@ -57,7 +57,7 @@ import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js'
 
 import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
-import { handleGroupTools, tickGroupTools } from './grouptools.js';
+import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
 const HELP_1 = `🤖 *${config.BOT_NAME} — מדריך מלא (חלק 1: AI ומדיה)*
@@ -2986,7 +2986,7 @@ async function handleChatMessage(sock, botJid, msg) {
           const fromBot = msg.key.fromMe || botSentIds.has(msg.key.id) || modDigits === String(sock.user?.id || '').split(':')[0].split('@')[0];
           const hasSticker = !!msg.message?.stickerMessage;
           const T = gdMod.toggles || {};
-          const needMod = T.antilink || T.anticurse || T.antispam || T.antiSticker || (gdMod.muted || []).length > 0;
+          const needMod = T.antilink || T.anticurse || T.antispam || T.antiSticker || phishingEnabled(remoteJid) || (gdMod.muted || []).length > 0;
           if (isGroup && needMod && (rawText || hasSticker) && !fromBot) {
             if (isMuted(gdMod, modSender)) { await deleteMsg(sock, remoteJid, msg); return; }
             if (!(rawText || '').startsWith(prefix) && !isOwnerMsg(msg, remoteJid)) {
@@ -3013,6 +3013,7 @@ async function handleChatMessage(sock, botJid, msg) {
                     await sock.sendMessage(remoteJid, { text: `${icon} ${delText} (אזהרה ${n}/3) (${who})`, mentions: [modSender] });
                   }
                 };
+                if (phishingEnabled(remoteJid) && isSuspiciousLink(rawText)) { await punish('🎣', 'קישור חשוד (פישינג) נמחק.'); return; }
                 if (T.antiSticker && hasSticker) { await punish('🧷', 'סטיקר נמחק (סטיקרים אסורים בקבוצה).'); return; }
                 if (T.antilink && hasBlockedLink(rawText, gdMod.linkAllow)) { await punish('🔗', 'קישורים חסומים בקבוצה! ההודעה נמחקה.'); return; }
                 if (T.anticurse && hasCurse(rawText, gdMod.curseExtra)) { await punish('🤬', 'שפה לא נאותה נמחקה.'); return; }

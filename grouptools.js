@@ -52,6 +52,8 @@ function g(jid) {
   if (!Array.isArray(x.saved)) x.saved = [];
   if (!x.rsvp || typeof x.rsvp !== 'object') x.rsvp = {};
   if (!x.digest || typeof x.digest !== 'object') x.digest = { on: false, at: '21:00', last: '' };
+  if (!x.moderate || typeof x.moderate !== 'object') x.moderate = { phishing: false };
+  if (!x.quiet || typeof x.quiet !== 'object') x.quiet = { on: false, from: '23:00', to: '07:00' };
   return x;
 }
 
@@ -331,6 +333,49 @@ const schedLabel = (ts) => {
   const d = new Date(ts);
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+
+/* ---------- 🎣 מודרציה: פישינג ושקט לילה ---------- */
+
+const SHORT_HOSTS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'cutt.ly', 'rb.gy', 'rebrand.ly', 'tiny.one', 'ow.ly', 'clck.ru', 'surl.li', 'shorte.st', 'shorturl.at', 't.ly', 'bl.ink', 'tinyurl.is']);
+const BAD_TLD = /\.(?:zip|mov|top|xyz|click|link|cf|gq|tk|ml|work|rest|buzz|loan|country|kim|men|date|racing|win)\b/i;
+const IP_LINK = /https?:\/\/\d{1,3}(?:\.\d{1,3}){3}/;
+
+/** האם הטקסט מכיל קישור חשוד (פישינג/הטעיה) */
+export function isSuspiciousLink(text) {
+  const t = String(text || '');
+  const links = t.match(/https?:\/\/\S+|www\.\S+/gi) || [];
+  for (const l of links) {
+    if (IP_LINK.test(l)) return true;
+    if (/xn--/i.test(l)) return true;
+    let host = '';
+    try {
+      host = new URL(l.startsWith('http') ? l : `http://${l}`).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    const bare = host.replace(/^www\./, '');
+    if (SHORT_HOSTS.has(bare)) return true;
+    if (BAD_TLD.test(host)) return true;
+    if ((host.match(/\./g) || []).length >= 4) return true;
+  }
+  return false;
+}
+
+export const phishingEnabled = (jid) => !!g(jid).moderate?.phishing;
+
+/** האם עכשיו בחלון השקט (הבוט לא שולח הודעות אוטומטיות) */
+export function inQuietHours(jid) {
+  const q = g(jid).quiet;
+  if (!q?.on) return false;
+  const cur = new Date();
+  const mins = cur.getHours() * 60 + cur.getMinutes();
+  const toMin = (s) => {
+    const [h, m] = String(s || '0:0').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const a = toMin(q.from), b = toMin(q.to);
+  return a <= b ? mins >= a && mins < b : mins >= a || mins < b;
+}
 
 /* ---------- 🧠 הפקודה הראשית ---------- */
 
@@ -631,6 +676,44 @@ export async function handleGroupTools(ctx) {
     }
   }
 
+  /* 🎣 מודרציה ושקט לילה */
+  {
+    const ph = text.match(/^פישינג(?:\s+(on|off|הפעל|כבה))?$/i);
+    if (ph) {
+      if (!ph[1]) {
+        await say(sock, jid, `🎣 סינון קישורי פישינג: *${x.moderate.phishing ? 'פעיל ✅' : 'כבוי'}*\nלהפעלה: ${P}פישינג on`);
+        return true;
+      }
+      if (!isAdmin) {
+        await say(sock, jid, '⛔ רק מנהלים.');
+        return true;
+      }
+      x.moderate.phishing = /^(on|הפעל)$/i.test(ph[1]);
+      save();
+      await say(sock, jid, x.moderate.phishing ? '🎣 סינון פישינג הופעל — קישורים חשודים יימחקו אוטומטית.' : '🎣 סינון פישינג כובה.');
+      return true;
+    }
+    const qm = text.match(/^שקט-לילה(?:\s+(on|off|הפעל|כבה))?(?:\s+(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2}))?$/i);
+    if (qm) {
+      if (!qm[1]) {
+        await say(sock, jid, `🌙 שקט לילה: *${x.quiet.on ? 'פעיל ✅' : 'כבוי'}* (${x.quiet.from}–${x.quiet.to})\nלהפעלה: ${P}שקט-לילה on 23:00-07:00`);
+        return true;
+      }
+      if (!isAdmin) {
+        await say(sock, jid, '⛔ רק מנהלים.');
+        return true;
+      }
+      x.quiet.on = /^(on|הפעל)$/i.test(qm[1]);
+      if (qm[2] && qm[3]) {
+        const f = parseTime(qm[2]), t2 = parseTime(qm[3]);
+        if (f && t2) x.quiet = { ...x.quiet, from: qm[2], to: qm[3] };
+      }
+      save();
+      await say(sock, jid, x.quiet.on ? `🌙 שקט לילה הופעל (${x.quiet.from}–${x.quiet.to}) — הבוט לא שולח הודעות אוטומטיות בשעות האלה.` : '🌙 שקט לילה כובה.');
+      return true;
+    }
+  }
+
   /* 🎓 מבחן / כרטיסיות */
   {
     const q = text.match(/^מבחן\s+([\s\S]+)$/is);
@@ -748,9 +831,10 @@ export async function tickGroupTools(sock) {
 
   for (const jid of jids) {
     const x = g(jid);
+    const quiet = inQuietHours(jid);
     // ⏰ הודעות שהגיע זמנן
     const due = x.scheduled.filter((s) => s.at <= now && s.at > now - 6 * 3600_000);
-    if (due.length) {
+    if (due.length && !quiet) {
       x.scheduled = x.scheduled.filter((s) => !due.includes(s));
       save();
       for (const s of due) {
@@ -763,7 +847,7 @@ export async function tickGroupTools(sock) {
       }
     }
     // 📝 סיכום יומי
-    if (x.digest?.on && x.digest.at === hhmm && x.digest.last !== today) {
+    if (x.digest?.on && x.digest.at === hhmm && x.digest.last !== today && !quiet) {
       x.digest.last = today;
       save();
       try {
