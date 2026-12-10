@@ -637,7 +637,19 @@ function shabbatAutoFor(remoteJid) {
 function isOwnerMsg(msg, remoteJid) {
   try {
     if (msg.key.fromMe) return true;
-    return resolveOwnPhone(msg.key.participant || remoteJid) === OWNER_DIGITS;
+    const k = msg.key || {};
+    const cands = [k.participant, k.participantPn, k.participantAlt, k.senderPn, k.senderLid, k.remoteJid, remoteJid];
+    const ownerTail = OWNER_DIGITS.slice(-9);
+    for (const c of cands) {
+      if (!c) continue;
+      if (resolveOwnPhone(c) === OWNER_DIGITS) return true;
+      const d = String(c).split('@')[0].split(':')[0].replace(/\D/g, '');
+      if (!d) continue;
+      if (d === OWNER_DIGITS || d.endsWith(ownerTail)) return true;
+      const mapped = lidPnMap.get(d) || lidPnMap.get(`${d}@lid`);
+      if (mapped === OWNER_DIGITS) return true;
+    }
+    return false;
   } catch { return false; }
 }
 // שליחה מורשית בזמן שבת (הודעות מעבר בלבד) — עוקפת את השקט הגלובלי
