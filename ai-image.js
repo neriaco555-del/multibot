@@ -208,7 +208,30 @@ async function imageViaPollinations(prompt, model) {
   return { buffer: buf, provider: `Pollinations ${label}` };
 }
 
-export async function generateImage(prompt) {
+/** תור פנימי: Pollinations מגביל ל־1 תמונה ל-45 שניות לכל IP — בקשה אחת בכל פעם */
+let imageQueue = Promise.resolve();
+
+/* 🔌 מפסקי זרם: ספק שנכשל בגלל מכסה/חיוב מדולג לזמן מה (חוסך המתנות מיותרות) */
+const providerOff = new Map(); // key -> until
+const offFor = (key, ms) => providerOff.set(key, Date.now() + ms);
+const isOff = (key) => (providerOff.get(key) || 0) > Date.now();
+
+let lastPollinationsAt = 0;
+let pollinationsHoldUntil = 0; // מה שהשרת ביקש ("retry after")
+const POLLINATIONS_GAP = 50000; // מגבלת החינם: תמונה אחת ל-45 שניות לכל IP
+async function waitPollinationsSlot() {
+  const until = Math.max(lastPollinationsAt + POLLINATIONS_GAP, pollinationsHoldUntil);
+  const wait = until - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+}
+
+export function generateImage(prompt) {
+  const next = imageQueue.then(() => generateImageInner(prompt), () => generateImageInner(prompt));
+  imageQueue = next.catch(() => {});
+  return next;
+}
+
+async function generateImageInner(prompt) {
   const clean = (prompt || '').toString().trim().replace(/^(של|את|על|עם|ל|the|of|a|an)\s+/i, '');
   if (clean.length < 2) throw new Error('תיאור קצר מדי — כתוב למשל: !תמונה חתול אסטרונאוט על הירח');
 
@@ -233,34 +256,36 @@ export async function generateImage(prompt) {
     }
   }
   // 🌙 Gemini Nano Banana (מפתח חינמי מ-AI Studio) — מעקב הוראות מעולה
-  if (config.GEMINI_API_KEY && Date.now() >= geminiSkipUntil) {
+  if (config.GEMINI_API_KEY && Date.now() >= geminiSkipUntil && !isOff('gemini')) {
     try {
       const r = await imageViaGemini(english);
       geminiCircuit(false);
       return { ...r, englishPrompt: english };
     } catch (e) {
-      if (/429/.test(e.message || '')) geminiCircuit(true);
+      if (/429/.test(e.message || '')) { geminiCircuit(true); offFor('gemini', 30 * 60_000); }
       console.warn('Gemini-image נכשל, עובר הלאה:', (e.message || '').slice(0, 100));
     }
   }
   // ☁️ Cloudflare חינמי — SDXL לאיכות, FLUX לגיבוי מהיר
-  if (config.CF_ACCOUNT_ID && config.CF_API_TOKEN) {
+  if (config.CF_ACCOUNT_ID && config.CF_API_TOKEN && !isOff('cf')) {
     for (const model of [CF_MODELS.photo, CF_MODELS.fast]) {
       try {
         return { ...(await imageViaCloudflare(english, model)), englishPrompt: english };
       } catch (e) {
+        if (/429|410/.test(e.message || '')) offFor('cf', 60 * 60_000);
         console.warn(`Cloudflare (${model}) נכשל, עובר הלאה:`, (e.message || '').slice(0, 100));
       }
     }
   }
   // 🔌 SiliconFlow / Together (קרדיטים חינמיים בהרשמה)
-  if (config.SILICONFLOW_API_KEY) {
+  if (config.SILICONFLOW_API_KEY && !isOff('siliconflow')) {
     try {
       return {
         ...(await imageViaOpenAICompat(english, 'https://api.siliconflow.com/v1', config.SILICONFLOW_API_KEY, 'black-forest-labs/FLUX.1-schnell', 'SiliconFlow FLUX')),
         englishPrompt: english,
       };
     } catch (e) {
+      if (/402|429|401/.test(e.message || '')) offFor('siliconflow', 6 * 60 * 60_000);
       console.warn('SiliconFlow נכשל, עובר הלאה:', (e.message || '').slice(0, 100));
     }
   }
@@ -274,20 +299,40 @@ export async function generateImage(prompt) {
       console.warn('Together נכשל, עובר הלאה:', (e.message || '').slice(0, 100));
     }
   }
-  // שרשור ניסיונות חינמיים: ברירת מחדל → sana → ניסיון חוזר עם seed חדש
-  const models = [config.POLLINATIONS_IMAGE_MODEL, 'sana'].filter((v, i, a) => a.indexOf(v) === i);
+  // 🎨 Pollinations — מכסת החינם היא תמונה ל-45 שניות לכל IP.
+  // לכן: בקשה אחת בכל פעם, המתנה חכמה בין בקשות, וכיבוד "retry after" של השרת (עד 3 ניסיונות).
+  const classicAttempts = [
+    { via: 'gen', model: 'flux' },
+    { via: 'classic', model: '' },
+    { via: 'classic', model: 'flux' },
+    { via: 'classic', model: '' },
+  ].filter((a) => a.via !== 'gen' || (config.POLLINATIONS_API_KEY && !isOff('genpoll')));
   let lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const model = models[attempt % models.length];
+  for (const a of classicAttempts) {
+    if (a.via === 'classic') await waitPollinationsSlot();
+    let r;
     try {
-      return { ...(await imageViaPollinations(english, model)), englishPrompt: english };
+      r = a.via === 'gen'
+        ? await imageViaGenPollinations(english, a.model)
+        : await imageViaPollinations(english, a.model);
     } catch (e) {
       lastErr = e;
-      console.warn(`ניסיון תמונה ${attempt + 1} (${model}) נכשל:`, e.message);
-      await new Promise((r) => setTimeout(r, 2000));
+      const msg = String(e?.message || '');
+      console.warn(`ניסיון תמונה (${a.via}/${a.model || 'default'}) נכשל:`, msg.slice(0, 120));
+      if (a.via === 'classic') {
+        lastPollinationsAt = Date.now();
+        const m = msg.match(/retry after (\d+)\s*s/i);
+        if (m && +m[1] <= 90) pollinationsHoldUntil = Date.now() + (+m[1] + 3) * 1000;
+      } else if (/402|401/.test(msg)) {
+        offFor('genpoll', 6 * 60 * 60_000);
+      }
+      continue;
+    } finally {
+      if (a.via === 'classic') lastPollinationsAt = Date.now();
     }
+    return { ...r, englishPrompt: english };
   }
-  throw new Error(`יצירת התמונה נכשלה 3 פעמים (${lastErr?.message || 'שגיאה'}). נסה תיאור אחר בעוד דקה.`);
+  throw new Error(`יצירת התמונה נכשלה (${lastErr?.message || 'שגיאה'}). נסה שוב בעוד דקה, או ${config.BOT_PREFIX}תמונות <נושא> לתמונות אמיתיות.`);
 }
 
 /* ================= ⭐ סטיקר לוואטסאפ ================= */
