@@ -57,6 +57,7 @@ import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js'
 
 import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
+import { handleGroupTools, tickGroupTools } from './grouptools.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
 const HELP_1 = `🤖 *${config.BOT_NAME} — מדריך מלא (חלק 1: AI ומדיה)*
@@ -2002,6 +2003,7 @@ async function schedulerTick() {
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
     refreshLiveGroups(sock).catch(() => {});
     dealsTick(sock).catch((e) => console.warn('deals tick:', (e?.message || '').slice(0, 120)));
+    tickGroupTools(sock).catch(() => {});
     maybeUpdateYtDlp().catch(() => {});
     if (!globalThis.__instinctResolved) {
       globalThis.__instinctResolved = true;
@@ -4342,6 +4344,17 @@ async function handleChatMessage(sock, botJid, msg) {
             await sock.sendMessage(remoteJid, { text: DOWNLOAD_DISABLED });
             return;
           }
+        }
+
+        // --- 🧰 כלי קבוצה: קופה, קניות, משימות, אירועים, תזמון, מבחן, פרוטוקול, חיפוש ---
+        {
+          const _gs = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
+          let _gAdmin = isOwnerMsg(msg, remoteJid);
+          if (!_gAdmin) { try { _gAdmin = await isSenderAdmin(sock, remoteJid, _gs); } catch { _gAdmin = false; } }
+          const handled = await handleGroupTools({
+            sock, msg, jid: remoteJid, text, prefix, isGroup: !!isGroup, isAdmin: _gAdmin, sender: _gs,
+          }).catch((e) => (console.warn('grouptools:', String(e?.message || e).slice(0, 120)), false));
+          if (handled) return;
         }
 
         // --- 🛡️ ניהול קבוצה (חדש — רק מנהלים מגדירים; צפייה פתוחה לכולם) ---
