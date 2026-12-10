@@ -4342,6 +4342,8 @@ async function handleChatMessage(sock, botJid, msg) {
             return null;
           };
           const needAdmin = async () => {
+            // 👑 הבעלים מנהל את הקבוצה דרך הבוט גם כשהוא עצמו לא מנהל בה
+            if (isOwnerMsg(msg, remoteJid)) return true;
             try {
               if (await isSenderAdmin(sock, remoteJid, sender)) return true;
             } catch {}
