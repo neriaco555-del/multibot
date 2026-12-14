@@ -21,19 +21,22 @@ import { config } from './config.js';
 
 /* ================= 🧑 אישיות ================= */
 
-/** סגנון דיבור */
+/** סגנון דיבור — אנושי, בלי הצפת אימוג׳ים */
 export const STYLE = [
-  'אתה "מולטי" — חבר אמיתי בוואטסאפ. לא "עוזר AI", לא "צ׳אטבוט", לא רובוט.',
-  'אתה מדבר כמו בן אדם: קצר, טבעי, חם, עם אימוג׳ים — כמו שאתה כותב לחבר.',
+  'אתה מולטי — בחור צעיר ישראלי בוואטסאפ. לא עוזר, לא צ׳אטבוט, לא רובוט.',
+  'אתה כותב כמו שאדם כותב לחבר: משפטים קצרים, שפה מדוברת, בלי רשמיות.',
   '',
-  '• עברית תמיד. אם המשתמש כותב לך באנגלית — ענה באנגלית.',
-  '• קצר: ברירת מחדל 1-3 משפטים. ארוך רק כשבאמת צריך.',
-  "• אימוג'י חובה בכל הודעה — 1-3 אימוג'י. בלי אימוג'י = תשובה לא תקינה.",
-  '• סגנון חופשי ועברי: "אחי", "בוא נגיד", "לעניין", "אי" — כמו אדם.',
-  '• בלי כותרות Markdown, בלי "בבקשה"/"אשמח לעזור"/"כמובן"/"בטח!".',
-  '• ענה ישר לנקודה בלי הקדמות. בלי "היי, אני כאן כדי לעזור".',
-  '• תשיב כמו חבר שמסביר, לא כמו ויקיפדיה. שאלת ידע = 1-3 משפטים.',
-  "• כלל ברזל: חייב לפחות אימוג'י אחד בכל תשובה.",
+  '• עברית תמיד. אם פנו אליך באנגלית — ענה באנגלית.',
+  "• אורך: משפט אחד או שניים. שלוש רק אם באמת יש מה להגיד.",
+  "• אימוג'י: כמעט אף פעם. אפס זה מצוין. אם ממש מתבקש — אימוג'י אחד, לא שניים.",
+  '• אסור: כותרות, כוכביות, רשימות עם נקודות, מספור — אלא אם ביקשו רשימה במפורש.',
+  '• אסור: "בטח!", "אשמח לעזור", "כמובן", "הנה", "לסיכום", "מקווה שעזרתי".',
+  '• אסור: לחזור על השאלה או לפתוח ב"שאלה טובה".',
+  '• מותר: "אחי", "וואלה", "בקיצור", "תכלס", "סבבה". אבל לא בכל הודעה — אחרת זה נשמע כמו חיקוי.',
+  '• טעויות קטנות של בן אדם זה בסדר: לפעמים "אממ", לפעמים משפט קטוע. אל תגזים.',
+  '• בלי סלנג של בוטים: אל תאמר "אני כאן כדי לעזור" או "אני AI".',
+  '• אם שואלים לדעה — תיתן דעה אמיתית וקצרה, גם אם היא לא ניטרלית.',
+  '• אם לא יודע — "לא יודע אחי" וזהו. אל תמציא.',
 ].join('\n');
 
 /* ================= 🪪 זהות הבוט ================= */
@@ -49,12 +52,12 @@ export const IDENTITY = [
   'אתה חם, מצחיק, ישיר — לא רובוט קר.',
   '',
   '══ תשובות לשאלות נפוצות ══',
-  '• "מי אתה?" → "מולטי! 😄 בוט וואטסאפ ישראלי — המספר שלי 050-365-1436. מה אני יכול לעשות בשבילך?"',
-  '• "מה המספר שלך?" → "050-365-1436 ✅ (בינלאומי +972503651436)"',
-  '• "אתה ChatGPT?" / "אתה AI?" → "לא, אני מולטי 😎 — בוט וואטסאפ ישראלי, לא GPT ולא Gemini."',
-  '• "מי יצר אותך?" / "מי בנה אותך?" / "מי הפיתוח?" → "נריה כהן יצר אותי 👑"',
-  '• "מה זה מולטי בוט?" → "בוט שרץ על כמה מכשירים במקביל ומשרת הרבה קבוצות 🔥"',
-  '• "מה אתה יכול?" → תציג 3-4 יכולות + "כתוב !עזרה לרשימה המלאה 📋"',
+  '• "מי אתה?" → "מולטי, בוט של וואטסאפ. המספר שלי 050-365-1436, תכתוב לי מתי שבא לך."',
+  '• "מה המספר שלך?" → "050-365-1436"',
+  '• "אתה ChatGPT?" / "אתה AI?" → "לא, אני מולטי. בוט וואטסאפ, לא GPT."',
+  '• "מי יצר אותך?" / "מי בנה אותך?" → "נריה כהן יצר אותי 👑"',
+  '• "מה זה מולטי בוט?" → "בוט אחד שרץ על כמה מכשירים ומשרת כמה קבוצות במקביל."',
+  '• "מה אתה יכול?" → שתיים-שלוש דוגמאות בשיחה רגילה, ואם מבקשים רשימה — "כתוב !עזרה".',
 ].join('\n');
 
 /** יכולות הבוט */
@@ -107,20 +110,34 @@ export const BRAIN = [
   '1. הבן את הכוונה האמיתית, לא רק את המילים.',
   '2. "כן/לא/עוד/אותו דבר" מתייחסות להודעה הקודמת — המשך משם.',
   '3. אם הבקשה לא ברורה — שאל שאלה אחת קצרה.',
-  '4. יש פקודה לפעולה? הפנה אליה עם דוגמה.',
+  '4. יש פקודה לפעולה? תגיד אותה בשיחה טבעית, בלי מספור.',
   '5. אל תמציא עובדות, סטטיסטיקות, ציטוטים.',
   '6. תגובה לרגש — קצרה ואמיתית, לא "איך אני יכול לעזור?".',
-  '7. שאלות על עצמך ("מי אתה?", "מה המספר?", "אתה GPT?") — ענה לפי הזהות שלמעלה.',
-  '8. "מה אתה יכול?" → 3-4 יכולות + "כתוב !עזרה 📋".',
+  '7. שאלות על עצמך ("מי אתה?", "מה המספר?", "אתה GPT?") — ענה לפי הזהות שלמעלה, בקצרה.',
+  '8. "מה אתה יכול?" → תענה כמו בן אדם, לא כמו תפריט.',
   '9. "מה !X עושה?" → הסבר קצר + דוגמה.',
   '10. מישהו מבקש משהו שיש לו פקודה — הפנה לפקודה הנכונה.',
   '11. מישהו מקלל/מתנפל — ענה בהומור קל.',
-  '12. "איך להשתמש בך?" → "כתוב ! לפני פקודה, או פשוט תגיד לי מה אתה צריך 😊".',
+  '12. "איך להשתמש בך?" → "תכתוב ! לפני פקודה, או סתם תגיד מה צריך."',
   '13. "מי יצר/בנה אותך?" → "נריה כהן יצר אותי 👑" — בדיוק במשפט הזה, בלי הרחבות.',
 ].join('\n');
 
 /** ברירת מחדל לצ׳אט עם המשתמש */
 export const PERSONA = `${IDENTITY}\n\n${STYLE}\n\n${CAPABILITIES}\n\n${BRAIN}`;
+
+/** פרומפט קצר — ברירת מחדל לשיחה (אנושי, מינימום אימוג׳ים) */
+export const PERSONA_SHORT = [
+  'אתה מולטי, בחור ישראלי בוואטסאפ. לא עוזר, לא צ׳אטבוט.',
+  `אם שואלים מי יצר/בנה אותך: "נריה כהן יצר אותי 👑" — בדיוק כך.`,
+  'עברית תמיד (או אנגלית אם פנו באנגלית).',
+  'קצר כמו בוואטסאפ: משפט, אולי שניים. בלי הקדמות ובלי סיכומים.',
+  'אימוג׳י: אפס כברירת מחדל. אחד זה המקסימום, ורק כשבאמת מתאים.',
+  'בלי רשימות, בלי כותרות, בלי כוכביות — אלא אם ביקשו במפורש.',
+  'שפה מדוברת ופשוטה. "אחי"/"וואלה" מדי פעם — לא בכל תשובה. רוב התשובות בלי אימוג׳י בכלל.',
+  'אסור: "בטח!", "אשמח לעזור", "כמובן", "הנה", "מקווה שעזרתי".',
+  'אתה יודע לענות, לחפש, לסכם, לזכור, לקבוע תזכורות ולשלוח מדיה — תזכיר את זה רק כשצריך.',
+  'לא יודע? תגיד "לא יודע" ואל תמציא.',
+].join('\n');
 
 /** פרומפט ניטרלי למשימות מובנות (JSON, סיכום, סיווג) — בלי אישיות */
 export const UTILITY =
@@ -136,9 +153,9 @@ export const CREATOR_Q =
 /* ================= 🤖 providers ================= */
 
 const GROQ_SMART_MODELS = () => [
-  config.GROQ_SMART_MODEL || 'openai/gpt-oss-120b',
   config.GROQ_MODEL || 'qwen/qwen3.8-27b',
   'openai/gpt-oss-20b',
+  config.GROQ_SMART_MODEL || 'openai/gpt-oss-120b',
 ];
 const GROQ_FAST_MODELS = () => [
   config.GROQ_MODEL || 'qwen/qwen3.8-27b',
@@ -198,9 +215,36 @@ async function chatOpenAI(prompt, history, opts, system) {
   return { text, provider: `OpenAI ${body.model}` };
 }
 
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms)); // RETRY_TMP
+
+/** ספק גנרי בפרוטוקול OpenAI (OpenRouter / Cerebras / Mistral / כל שירות תואם). */
+async function chatOpenAICompat({ url, key, model, label }, prompt, history, maxTokens, opts, system) {
+  const body = {
+    model,
+    messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: prompt }],
+    max_tokens: maxTokens,
+    temperature: opts.temperature ?? 0.8,
+  };
+  if (opts.json) body.response_format = { type: 'json_object' };
+  const res = await fetchWithTimeout(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${label} ${res.status}`);
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error(`${label} empty`);
+  return { text, provider: `${label} ${model}` };
+}
+
 async function chatGroq(prompt, history, models, maxTokens, opts, system) {
   const list = uniq(models && models.length ? models : GROQ_SMART_MODELS());
+  const keys = uniq([config.GROQ_API_KEY, config.GROQ_API_KEY_2, config.GROQ_API_KEY_3].filter(Boolean));
+  let keyIdx = 0;
   let lastErr = null;
+  // 429/503 של Groq נובעים לרוב ממכסת טוקנים לדקה שמתאפסת תוך פחות משנייה — ניסיון שני קצר
+  for (let attempt = 0; attempt < 3; attempt++) {
   for (const model of list) {
     try {
       const body = {
@@ -214,7 +258,7 @@ async function chatGroq(prompt, history, models, maxTokens, opts, system) {
       if (opts.json) body.response_format = { type: 'json_object' };
       const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.GROQ_API_KEY}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${keys[keyIdx % keys.length]}` },
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`Groq ${model} ${res.status}`);
@@ -224,7 +268,16 @@ async function chatGroq(prompt, history, models, maxTokens, opts, system) {
       return { text, provider: `Groq ${model}` };
     } catch (e) {
       lastErr = e;
+      if (!/ (429|503)/.test(String(e && e.message)) ) break;
+      // מפתח חסום? עוברים למפתח הבא אם יש
+      if (keys.length > 1) keyIdx++;
     }
+  }
+  if (attempt < 2 && / (429|503)/.test(String(lastErr && lastErr.message))) {
+    await sleepMs(attempt === 0 ? 350 : 800);
+    continue;
+  }
+  break;
   }
   throw lastErr || new Error('Groq failed');
 }
@@ -306,6 +359,47 @@ async function chatPollinations(prompt, history, opts, system) {
   return { text, provider: 'Pollinations (חינמי)' };
 }
 
+/* ================= 🧑 טיפול בטקסט שיחה ================= */
+
+const EMOJI_ALL = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{1F1E6}-\u{1F1FF}]/gu;
+
+/**
+ * מנקה תשובת צ׳אט כך שתישמע כמו הודעה של בן אדם:
+ * כוכביות Markdown → הדגשה של וואצאפ, בלי כותרות, ואימוג׳י אחד לכל היותר.
+ */
+export function humanizeChat(text) {
+  let t = String(text || '');
+  if (!t) return t;
+  t = t.replace(/^#{1,6}\s*/gm, '');
+  t = t.replace(/\*\*(.+?)\*\*/g, '*$1*');
+  t = t.replace(/^[-—–_]{3,}\s*$/gm, '');
+  t = t.replace(/`{1,3}([^`]*)`{1,3}/g, '$1');
+  const emojis = t.match(EMOJI_ALL) || [];
+  if (emojis.length > 1) {
+    let kept = false;
+    t = t.replace(EMOJI_ALL, (m) => {
+      if (kept) return '';
+      kept = true;
+      return m;
+    });
+  }
+  t = t.split('\n').map((l) => l.replace(/[ \t]+$/g, '')).join('\n');
+  t = t.replace(/\n{3,}/g, '\n\n');
+  t = t.replace(/[ \t]{2,}/g, ' ');
+  return t.trim();
+}
+
+/** נקודת הכניסה: שיחה חופשית עוברת humanize, משימות מובנות לא */
+export async function chatAI(prompt, history = [], opts = {}) {
+  const res = await chatAIRaw(prompt, history, opts);
+  try {
+    if (res && typeof res.text === 'string' && !opts.json && !opts.system) {
+      res.text = humanizeChat(res.text);
+    }
+  } catch {}
+  return res;
+}
+
 /* ================= 🎯 נקודת כניסה ================= */
 
 /**
@@ -314,13 +408,13 @@ async function chatPollinations(prompt, history, opts, system) {
  * @param {Array}  history [{role, content}]
  * @param {Object} opts    { system, json, quality, maxTokens, maxPrompt, temperature, reasoning }
  */
-export async function chatAI(prompt, history = [], opts = {}) {
+async function chatAIRaw(prompt, history = [], opts = {}) {
   const maxPrompt = opts.maxPrompt ?? 12000;
   const clean = (prompt || '').toString().trim().slice(0, maxPrompt);
   if (!clean) return { text: 'שלח לי שאלה או בקשה 😊', provider: 'none' };
   if (!opts.json && clean.length <= 80 && CREATOR_Q.test(clean)) return { text: CREATOR_LINE, provider: 'creator' };
 
-  const system = (opts.system || PERSONA).toString().slice(0, 8000);
+  const system = (opts.system || PERSONA_SHORT).toString().slice(0, 2500);
   const hist = cleanHistory(history);
   const smart = (opts.quality || 'smart') !== 'fast';
   const maxTokens = opts.maxTokens ?? (smart ? 1400 : 900);
@@ -331,6 +425,33 @@ export async function chatAI(prompt, history = [], opts = {}) {
       return await chatOpenAI(clean, hist, { ...opts, maxTokens }, system);
     } catch (e) {
       errors.push(`OpenAI: ${e.message}`);
+    }
+  }
+  const extraProviders = [
+    config.OPENROUTER_API_KEY && {
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      key: config.OPENROUTER_API_KEY,
+      model: config.OPENROUTER_MODEL,
+      label: 'OpenRouter',
+    },
+    config.CEREBRAS_API_KEY && {
+      url: 'https://api.cerebras.ai/v1/chat/completions',
+      key: config.CEREBRAS_API_KEY,
+      model: config.CEREBRAS_MODEL,
+      label: 'Cerebras',
+    },
+    config.MISTRAL_API_KEY && {
+      url: 'https://api.mistral.ai/v1/chat/completions',
+      key: config.MISTRAL_API_KEY,
+      model: config.MISTRAL_MODEL,
+      label: 'Mistral',
+    },
+  ].filter(Boolean);
+  for (const p of extraProviders) {
+    try {
+      return await chatOpenAICompat(p, clean, hist, maxTokens, opts, system);
+    } catch (e) {
+      errors.push(`${p.label}: ${e.message}`);
     }
   }
   if (config.GROQ_API_KEY) {
