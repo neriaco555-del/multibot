@@ -284,34 +284,97 @@ export function hangmanGuess(jid, sender, name, raw) {
 
 /* ================= 📊 טבלאות כטקסט ================= */
 
-/** האם רוחב הטבלה מתאים למונוספייס בוואצאפ (עד ~34 תווים לשורה) */
-const cellLen = (s) => [...String(s ?? '')].length;
+/* ================= 📊 טבלאות כטקסט ================= */
+
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu;
+const HEB_RE = /[\u0590-\u05FF]/;
+
+const clean = (v) => String(v ?? '').replace(EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+
+/** רוחב תצוגה — תווי מסגרת/עברית/לטינית = 1 */
+function dispLen(str) {
+  let n = 0;
+  for (const ch of String(str)) {
+    const c = ch.codePointAt(0);
+    if (c >= 0x1f000) n += 2;
+    else if (c === 0xfe0f) n += 0;
+    else n += 1;
+  }
+  return n;
+}
+function cut(str, max) {
+  if (dispLen(str) <= max) return str;
+  let out = '';
+  for (const ch of String(str)) {
+    if (dispLen(out + ch) > max - 1) break;
+    out += ch;
+  }
+  return out + '…';
+}
+const isNumeric = (v) => /^[-+]?[\d.,%/:₪$]*\d[\d.,%/:₪$]*$/.test(clean(v));
 
 /**
- * ממיר טבלה לטקסט מונוספייס עם יישור עמודות, ואם היא רחבה מדי — לרשימת שורות.
- * (וואצאפ לא תומך בטבלה מקורית; זו הדרך שמוצגת נכון בכל מכשיר.)
+ * טבלת מונוספייס עם מסגרת — הדרך היחידה בוואצאפ לעמודות ישרות.
+ * (וואצאפ לא תומך בטבלה מקורית; בלוק ``` מוצג בפונט ברוחב אחיד.)
+ * שומר על ≤ 30 עמודות תצוגה כדי שלא יישבר במסך טלפון; אם אי אפשר — רשימת כרטיסים.
  */
-export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxWidth = 34) {
-  const head = headers.length ? headers.map((h) => String(h ?? '')) : [];
-  let cols = Math.max(head.length, ...rows.map((r) => r.length), 1);
+export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxInner = 32) {
+  const headLine = `📊 *${clean(title) || 'הטבלה'}*`;
+  const head = (headers || []).map(clean);
+  const body = (rows || []).map((r) => (r || []).map(clean));
+  let cols = Math.max(head.length, ...body.map((r) => r.length), 1);
+  if (cols > 4) cols = 4; // 4 עמודות מקסימום — אחרת אין סיכוי שיישבר יפה
+  const cell = (r, i) => (r && r[i] != null ? String(r[i]) : '');
+
+  // רוחב התחלתי לכל עמודה
   const widths = [];
   for (let i = 0; i < cols; i++) {
-    widths[i] = Math.max(cellLen(head[i] || ''), ...rows.map((r) => cellLen(r[i] || '')));
+    const vals = [cell(head, i), ...body.map((r) => cell(r, i))];
+    widths[i] = Math.max(1, ...vals.map((v) => dispLen(cut(v, 18))));
   }
-  const total = widths.reduce((a, b) => a + b + 3, 0);
-  const headLine = `📊 *${title || 'הטבלה'}*`;
-  if (total > maxWidth) {
+  // אם רחב מדי — מקצרים את העמודות הרחבות ביותר עד שמתכנסים
+  const nat = widths.slice();
+  const innerTotal = () => widths.reduce((a, b) => a + b, 0) + 3 * (cols - 1);
+  let guard = 0;
+  while (innerTotal() > maxInner && guard++ < 200) {
+    let widest = 0;
+    for (let i = 1; i < cols; i++) if (widths[i] > widths[widest]) widest = i;
+    if (widths[widest] <= 5) break;
+    widths[widest] -= 1;
+  }
+  const truncated = widths.some((w, i) => w < nat[i]);
+  if (innerTotal() > maxInner || cols < 2 || truncated) {
+    // עדיין אין מקום לטבלה מסודרת — כרטיסים
     const lines = [headLine];
-    for (const r of rows) {
-      lines.push('• ' + r.map((c, i) => (head[i] ? `${head[i]}: ${c}` : String(c ?? ''))).join(' | '));
+    for (const r of body) {
+      const parts = r.map((v, i) => (head[i] ? `${head[i]}: ${v}` : v)).filter(Boolean);
+      lines.push(`• ${parts.join(' · ')}`);
     }
     return lines.join('\n').slice(0, 3500);
   }
-  const pad = (v, w) => String(v ?? '') + ' '.repeat(Math.max(0, w - cellLen(v)));
-  const ROWSEP = '  ';
-  const mk = (r) => widths.map((w, i) => pad(r[i] ?? '', w)).join(ROWSEP).trimEnd();
-  const headRow = head.length ? mk(head) : '';
-  const line = '─'.repeat(widths.reduce((a, b) => a + b, 0) + ROWSEP.length * (widths.length - 1));
-  const body = [headRow, headRow ? line : '', ...rows.map(mk)].filter((x) => x !== null && x !== '' || false).join('\n');
-  return `${headLine}\n\`\`\`\n${body}\n\`\`\``;
+
+  const alignRight = (i) => {
+    const vals = [cell(head, i), ...body.map((r) => cell(r, i))].filter((v) => v !== '');
+    if (!vals.length) return false;
+    const numeric = vals.filter(isNumeric).length >= vals.length / 2;
+    const heb = vals.some((v) => HEB_RE.test(v));
+    return numeric || heb; // עברית מיושרת לימין, כמו בטבלה בעברית
+  };
+  const pad = (v, w, right) => {
+    const t = cut(v, w);
+    const gap = ' '.repeat(Math.max(0, w - dispLen(t)));
+    return right ? gap + t : t + gap;
+  };
+  const rowLine = (r) => '│ ' + widths.map((w, i) => pad(cell(r, i), w, alignRight(i))).join(' │ ') + ' │';
+  const top = '┌' + widths.map((w) => '─'.repeat(w + 2)).join('┬') + '┐';
+  const mid = '├' + widths.map((w) => '─'.repeat(w + 2)).join('┼') + '┤';
+  const bot = '└' + widths.map((w) => '─'.repeat(w + 2)).join('┴') + '┘';
+  const out = [top];
+  if (head.some((h) => h)) {
+    out.push(rowLine(head));
+    out.push(mid);
+  }
+  for (const r of body) out.push(rowLine(r));
+  out.push(bot);
+  return `${headLine}\n\`\`\`\n${out.join('\n')}\n\`\`\``;
 }
