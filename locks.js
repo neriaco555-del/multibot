@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { gdata, save as saveStore } from './advanced.js';
-import { botRole } from './admin.js';
+import { botRole, setGroupAnnounce } from './admin.js';
 
 const MINUTE = 60 * 1000;
 const MAX_WINDOWS = 3;
@@ -140,11 +140,10 @@ function groupJids() {
 
 async function closeGroup(sock, jid, kind, L) {
   if (L.closedAt && Date.now() - L.closedAt < 5 * 60 * 1000 && L.closed) return true;
-  try {
-    await sock.groupSettingUpdate(jid, 'announcement');
-  } catch (e) {
+  const res = await setGroupAnnounce(sock, jid, true);
+  if (!res.ok) {
     const role = await botRole(sock, jid).catch(() => 'unknown');
-    console.warn(`🔒 נעילה נכשלה ב-${jid} (תפקיד הבוט: ${role}):`, String(e?.message || '').slice(0, 100));
+    console.warn(`🔒 נעילה נכשלה ב-${jid} (תפקיד הבוט: ${role}, announce=${res.announce}):`, String(res.error || '').slice(0, 100));
     return false;
   }
   L.closed = kind;
@@ -163,11 +162,10 @@ async function closeGroup(sock, jid, kind, L) {
 
 async function openGroup(sock, jid, L) {
   if (L.openedAt && Date.now() - L.openedAt < 5 * 60 * 1000) { L.closed = ''; saveStore(); return true; }
-  try {
-    await sock.groupSettingUpdate(jid, 'not_announced');
-  } catch (e) {
+  const res = await setGroupAnnounce(sock, jid, false);
+  if (!res.ok) {
     const role = await botRole(sock, jid).catch(() => 'unknown');
-    console.warn(`🔓 פתיחה נכשלה ב-${jid} (תפקיד הבוט: ${role}):`, String(e?.message || '').slice(0, 100));
+    console.warn(`🔓 פתיחה נכשלה ב-${jid} (תפקיד הבוט: ${role}, announce=${res.announce}):`, String(res.error || '').slice(0, 100));
     return false;
   }
   L.closed = '';

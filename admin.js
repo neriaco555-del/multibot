@@ -156,6 +156,31 @@ export async function botRole(sock, jid) {
   }
 }
 
+/** נעילה/פתיחה של הקבוצה עם אימות וחוזרים — מחזיר {ok, announce, attempts, error} */
+export async function setGroupAnnounce(sock, jid, locked, tries = 3) {
+  const want = !!locked;
+  let lastErr = '';
+  let lastAnnounce = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      await sock.groupSettingUpdate(jid, want ? 'announcement' : 'not_announced');
+    } catch (e) {
+      lastErr = String(e?.message || e);
+      console.warn(`setGroupAnnounce(${want}) נכשל בניסיון ${i + 1}: ${lastErr.slice(0, 100)}`);
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      invalidateMeta(jid);
+      const meta = await getGroupMeta(sock, jid, true);
+      lastAnnounce = !!meta?.announce;
+      if (lastAnnounce === want) return { ok: true, announce: lastAnnounce, attempts: i + 1, error: '' };
+    } catch (e) {
+      lastErr = String(e?.message || e);
+    }
+  }
+  return { ok: false, announce: lastAnnounce, attempts: tries, error: lastErr };
+}
+
 export async function isBotAdmin(sock, jid) {
   try {
     const meta = await getGroupMeta(sock, jid);
