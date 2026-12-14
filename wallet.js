@@ -152,6 +152,12 @@ function addTreasury(jid, n) {
 
 /* ================= XP ורמות ================= */
 
+let xpNotifier = null;
+/** רישום מאזין לעליית רמה — מקבל ({jid, userId, name, from, to, coins}) */
+export function setXpNotifier(fn) {
+  xpNotifier = typeof fn === 'function' ? fn : null;
+}
+
 export function levelFromPoints(p) {
   return 1 + Math.floor(Math.max(0, p) / XP_PER_LEVEL);
 }
@@ -171,8 +177,16 @@ export function xpGain(jid, userId, name, xp = 1) {
   if (w.levels[jid] == null) {
     w.levels[jid] = lvl;
   } else if (lvl > w.levels[jid]) {
-    for (let L = w.levels[jid] + 1; L <= lvl; L++) addCoins(w, L * 15);
+    const from = w.levels[jid];
+    let bonus = 0;
+    for (let L = from + 1; L <= lvl; L++) bonus += addCoins(w, L * 15);
     w.levels[jid] = lvl;
+    if (xpNotifier) {
+      try {
+        Promise.resolve(xpNotifier({ jid, userId, name: w.name || name, from, to: lvl, coins: bonus }))
+          .catch((e) => console.warn('xp notifier:', String(e?.message || e).slice(0, 100)));
+      } catch {}
+    }
   }
 
   w.xpCarry = (w.xpCarry || 0) + gave;

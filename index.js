@@ -68,6 +68,8 @@ import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } f
 import { handleWallet, xpGain, xpMessage } from './wallet.js';
 import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText } from './partygames.js';
 import { locksTick, handleLocks } from './locks.js';
+import { levelSticker, stickerInfo } from './levels.js';
+import { setXpNotifier, XP_PER_LEVEL } from './wallet.js';
 import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
@@ -3043,6 +3045,27 @@ async function start() {
   });
   activeSock = sock;
   attachStatusAudience(sock);
+
+  // ⭐ עליית רמה: ברכה + סטיקר של הרמה + המטבעות שכבר נזקפו בארנק
+  setXpNotifier(async ({ jid, userId, name, to, coins }) => {
+    try {
+      const tagName = name || `@${String(userId).split('@')[0].split(':')[0].replace(/\D/g, '')}`;
+      const sticker = await levelSticker(to).catch(() => null);
+      if (sticker) await sock.sendMessage(jid, { sticker }).catch(() => {});
+      const wallet = (await import('./wallet.js')).W(userId);
+      const pts = Number(gdata(jid).points?.[userId] || 0);
+      const need = XP_PER_LEVEL - (pts % XP_PER_LEVEL);
+      await sock.sendMessage(jid, {
+        text: [
+          `🎉 *מזל טוב ${tagName}!*`,
+          `⭐ עלית לרמה *${to}* — קיבלת *+${Number(coins || 0).toLocaleString('he-IL')}* 🪙`,
+          wallet ? `👛 יתרה: ${Number(wallet.coins || 0).toLocaleString('he-IL')} 🪙 · עוד ${need} XP לרמה ${to + 1}` : '',
+        ].filter(Boolean).join('\n'),
+      });
+    } catch (e) {
+      console.warn('level up announce:', String(e?.message || e).slice(0, 120));
+    }
+  });
 
   // עטיפת שליחה: כל הודעה שהבוט שולח נרשמת, כדי לזהות אותה ולדלג עליה
   // + שורת קבוצה-ראשית אוטומטית בסוף כל הודעת טקסט/כיתוב (אם MAIN_GROUP_URL הוגדר)
