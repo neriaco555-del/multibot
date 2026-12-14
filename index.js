@@ -6013,6 +6013,31 @@ async function handleChatMessage(sock, botJid, msg) {
           }
 
           // 🔒 נעל / פתח — מנהלים + בוט-מנהל
+          // 🩺 בדיקת ניהול — אבחון מהיר: תפקיד הבוט ומצב הקבוצה
+          {
+            const m = text.match(/^(בדיקת-ניהול|דיאגנוסטיקה|bot-check)\s*$/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              const role = await botRole(sock, remoteJid).catch((e) => `error:${String(e?.message || e).slice(0, 30)}`);
+              const meta = await getGroupMeta(sock, remoteJid).catch(() => null);
+              const botId = sock.user?.id || 'לא ידוע';
+              await sock.sendMessage(remoteJid, {
+                text: [
+                  '🩺 *בדיקת ניהול*',
+                  `• תפקיד הבוט: *${role}*`,
+                  `• הקבוצה כרגע: ${meta?.announce ? 'נעולה (רק מנהלים)' : 'פתוחה לכולם'}`,
+                  `• משתתפים: ${meta?.participants?.length ?? '?'}`,
+                  `• מזהה הבוט: ${String(botId).split('@')[0]}`,
+                  '',
+                  role === 'admin' || role === 'superadmin'
+                    ? '✅ אני מנהל — `!נעל` ו-`!פתח` אמורים לעבוד.'
+                    : '⚠️ אני *לא* מנהל בקבוצה — קדמו אותי למנהל כדי שאוכל לנעול ולפתוח.',
+                ].join('\n'),
+              });
+              return;
+            }
+          }
+
           {
             const m = text.match(/^(נעל|נעילה|lock|פתח|פתיחה|unlock)\s*$/i);
             if (m) {
