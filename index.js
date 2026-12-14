@@ -591,6 +591,7 @@ const HELP_5 = `🛡️ *מדריך מנהלים (חלק 5 — רק למנהלי
  • ${config.BOT_PREFIX}לקבוצה 3 קישורים off — כיבוי/הפעלה (קישורים/קללות/ספאם/ברוכים)
  • ${config.BOT_PREFIX}לקבוצה 3 חוקים <טקסט> · פיצרים · פיצר <שם> on/off
  • ${config.BOT_PREFIX}לקבוצה 3 אזהרות · השתק @X · שחרר · נקה-אזהרות
+ • ${config.BOT_PREFIX}קישור לקבוצה — לינק ההזמנה של הקבוצה (גם בלי !)
  • ${config.BOT_PREFIX}מערכת · ${config.BOT_PREFIX}לוג [n] · ${config.BOT_PREFIX}גיבוי · ${config.BOT_PREFIX}הפעל-מחדש
  • ${config.BOT_PREFIX}שם-בוט <שם> · ${config.BOT_PREFIX}קידומת <תו> (עם הפעלה מחדש)
 
@@ -1155,6 +1156,9 @@ const movieDlActive = new Set(); // מפתחות של הורדות פעילות
 // שיחות/ניהול בקבוצת ההורדות — לא מחפשים אותן כסרטון
 const MOVIE_CHAT_NOISE = /^(?:היי|הי|שלום|אהלן|הלו|בוקר\s*טוב|ערב\s*טוב|לילה\s*טוב|תודה(?:\s*רבה)?|סבבה|אוקיי|אוקי|בסדר|חחח+|וואו+|וואוו+|יא|מה\s*קורה|מה\s*נשמע|אחלה|מגניב|יפה|כל\s*הכבוד|נכון|בטל|ביטול|עזרה|תפריט|התחל|מנהלים|מצב|הגדרות|אדמין|admin|help|menu)[\s!.,?]*$/i;
 const movieDlKey = (remoteJid, sender) => `${remoteJid}:${sender}`;
+// 🔗 קישורי הזמנה לקבוצה (קאש ל-10 דקות כדי לא להציף את וואטסאפ)
+const inviteCache = new Map(); // remoteJid -> { code, at }
+const inviteCooldown = new Map(); // remoteJid -> at (מונע ספאם של אותה בקשה)
 
 // 🧹 ניקוי קבצי/תיקיות הורדה זמניות מהמחשב — שעה אחרי ההורדה
 const MOVIE_TEMP_PREFIXES = ['ytdlv-', 'ytdlu-', 'ytdl-', 'wacompress-'];
@@ -4033,6 +4037,42 @@ async function handleChatMessage(sock, botJid, msg) {
             .catch((e) => (console.warn('smartguard:', String(e?.message || e).slice(0, 100)), false));
           if (_sgRemoved) return;
         }
+        // 🔗 שאלו "מה הקישור לקבוצה" → הבוט מחזיר את לינק ההזמנה של הקבוצה הזו
+        if (isGroup && rawText && !msg.key.fromMe) {
+          const _lkRaw = String(rawText).replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').replace(new RegExp(`^\\s*${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), '').replace(/@\d+/g, '').trim();
+          const _hasLinkWord = /(קישור|קישורים|לינק|לינקים|הזמנה|הזמנות|invite|link)/i.test(_lkRaw);
+          const _hasGroupWord = /(קבוצה|קבוצת|בקבוצה|גרופ|group|כאן|שלנו|הזו|הזה)/i.test(_lkRaw);
+          const _isCmd = /^(קישורים|אנטי-קישורים|קישורים-מותרים|לינקים-מותרים|antilink|linkallow|פיצר|פיצרים)(\s|$)/i.test(_lkRaw);
+          const _gdLk = gdata(remoteJid);
+          const _botMuted = !!(_gdLk.botMutedUntil && Date.now() < _gdLk.botMutedUntil);
+          if (_hasLinkWord && _hasGroupWord && !_isCmd && !_botMuted) {
+            const _now = Date.now();
+            const _last = inviteCooldown.get(remoteJid) || 0;
+            if (_now - _last < 15000) return;
+            inviteCooldown.set(remoteJid, _now);
+            let _code = null;
+            const _c = inviteCache.get(remoteJid);
+            if (_c && _now - _c.at < 10 * 60 * 1000) _code = _c.code;
+            if (!_code) {
+              try { _code = await sock.groupInviteCode(remoteJid); } catch (e) { _code = null; }
+              if (_code) inviteCache.set(remoteJid, { code: _code, at: _now });
+            }
+            const _link = _code ? `https://chat.whatsapp.com/${_code}` : null;
+            if (_link) {
+              let _name = '';
+              try { _name = (await getGroupMeta(sock, remoteJid))?.subject || ''; } catch {}
+              await sock.sendMessage(remoteJid, {
+                text: `🔗 *קישור ההזמנה${_name ? ` של "${_name}"` : ''}:*\n${_link}`,
+              }, { quoted: msg });
+            } else {
+              await sock.sendMessage(remoteJid, {
+                text: `😢 אני לא מצליח להוציא קישור הזמנה — צריך שאני אהיה *מנהל* בקבוצה. קדמו אותי ונסו שוב.`,
+              }, { quoted: msg });
+            }
+            return;
+          }
+        }
+
         let usedPrefix = false;
         let assistantAddressed = false;
         if (text.startsWith(prefix)) {
