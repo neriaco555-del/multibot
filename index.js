@@ -65,6 +65,7 @@ import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js'
 import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
 import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
+import { handleWallet, xpGain, xpMessage } from './wallet.js';
 import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
@@ -401,6 +402,12 @@ const HELP_4 = `🚀 *מדריך מלא (חלק 4: קבוצה מתקדמת)*
  נקודה לכל הודעה (עד אחת לדקה) + 5 לטריוויה. נשמר תמיד.
 
  ━━━━━━━━━━━━━━
+ 👛 *${config.BOT_PREFIX}ארנק — מטבעות 🪙 (בכל הקבוצות יחד)*
+ כל 5 XP = 🪙 1 (עד 250 ביום) · עלייה ברמה = רמה × 15 · יומי/עבודה/גלגל/ליגה/אתגר.
+ חנות: תואר, ⚡ XP כפול, 🛡️ מגן רצף, אימוג׳י, כרטיס הגרלה, אוכל לחיה.
+ ${config.BOT_PREFIX}העבר @חבר 100 · ${config.BOT_PREFIX}בורסה 200 · ${config.BOT_PREFIX}דו-קרב @חבר 50 · ${config.BOT_PREFIX}שוד @חבר · ${config.BOT_PREFIX}עשירים
+
+ ━━━━━━━━━━━━━━
  📊 *${config.BOT_PREFIX}פעילות — דוח שבועי*
  סיכום 7 ימים: סה״כ הודעות + 5 הכי פעילים.
 
@@ -592,6 +599,7 @@ const HELP_5 = `🛡️ *מדריך מנהלים (חלק 5 — רק למנהלי
  • ${config.BOT_PREFIX}לקבוצה 3 חוקים <טקסט> · פיצרים · פיצר <שם> on/off
  • ${config.BOT_PREFIX}לקבוצה 3 אזהרות · השתק @X · שחרר · נקה-אזהרות
  • ${config.BOT_PREFIX}קישור לקבוצה — לינק ההזמנה של הקבוצה (גם בלי !)
+ • ${config.BOT_PREFIX}ארנק · עשירים · יומי · עבודה · גלגל · חנות · קנה · העבר · ליגה · אתגר — 🪙 כלכלה
  • ${config.BOT_PREFIX}מערכת · ${config.BOT_PREFIX}לוג [n] · ${config.BOT_PREFIX}גיבוי · ${config.BOT_PREFIX}הפעל-מחדש
  • ${config.BOT_PREFIX}שם-בוט <שם> · ${config.BOT_PREFIX}קידומת <תו> (עם הפעלה מחדש)
 
@@ -1658,7 +1666,7 @@ const WORD2FEAT = {
   'עבודה': 'tools', 'עבודות': 'tools', 'jobs': 'tools',
 };
 // פקודות מטא/ניהול — תמיד פעילות (לא חלק מהפיצ'רים)
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -3800,7 +3808,7 @@ async function handleChatMessage(sock, botJid, msg) {
             saveStore();
           }
           if (rawText) logMessage(remoteJid, sender, msg.pushName || '', rawText);
-          addPoint(remoteJid, sender);
+          xpMessage(remoteJid, sender, msg.pushName || '');
           // אנטי-ספאם שקט — רק מעקב, בלי להתערב בשיחה
           // (נשמר ב-msg._spam כדי שמצב "ספאם-קשוח" של מנהלים יוכל למחוק)
           // פקודות לא נספרות: משחקים/פקודות לגיטימיות לא יגרמו למחיקת ההודעה הבאה.
@@ -3818,7 +3826,7 @@ async function handleChatMessage(sock, botJid, msg) {
               if (letter === tr.correct) {
                 gd.trivia = null;
                 saveStore();
-                addPoints(remoteJid, sender, 5);
+                xpGain(remoteJid, sender, msg.pushName || '', 5);
                 await sock.sendMessage(remoteJid, { text: `🎉 *נכון מאוד!* התשובה: ${tr.correct}\n+5 נקודות! (${(msg.pushName || 'שחקן')})` });
               }
               // תשובה שגויה = שקט, לא מתערבים בשיחה
@@ -3836,7 +3844,7 @@ async function handleChatMessage(sock, botJid, msg) {
               const word = gd.scramble.word;
               gd.scramble = null;
               saveStore();
-              addPoints(remoteJid, sender, 3);
+              xpGain(remoteJid, sender, msg.pushName || '', 3);
               const nm = msg.pushName || gd.names[sender] || 'שחקן';
               await sock.sendMessage(remoteJid, { text: `✅ *נכון!* ${nm} פיצח/ה את "*${word}*" — *+3 נקודות!* 🎉` });
             } else {
@@ -3888,7 +3896,7 @@ async function handleChatMessage(sock, botJid, msg) {
                   await sock.sendMessage(remoteJid, { text: `❌⭕ *תיקו!* \n\n${board}\n\nכתבי ${prefix}איקס-עיגול למשחק חדש.` });
                 } else if (w) {
                   const nm = gd.names[w] || 'השחקן';
-                  addPoints(remoteJid, w, 10);
+                  xpGain(remoteJid, w, gd.names[w] || '', 10);
                   gd.xo = null; saveStore();
                   await sock.sendMessage(remoteJid, { text: `🏆 *${nm} ניצח/ה!* +10 נקודות 🎉\n\n${board}\n\nכתבי ${prefix}איקס-עיגול למשחק חדש.` });
                 } else {
@@ -4123,6 +4131,22 @@ async function handleChatMessage(sock, botJid, msg) {
         }
         // הסר תיוג @בוט / קריאת שם מהטקסט אם יש + תווים בלתי-נראים (וואטסאפ מוסיפה סימני כיווניות)
         text = text.replace(/@\d+/g, '').replace(/מולטי[\s-]?בוט/gi, '').replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').replace(/[\u05be\u2013\u2014]/g, '-').trim();
+        // 👛 ארנק — מטבעות גלובליים, חנות, יומי/עבודה/גלגל, העברות, בורסה/דו-קרב/שוד, ליגה
+        {
+          const _wOk = await handleWallet({
+            sock,
+            msg,
+            jid: remoteJid,
+            text,
+            prefix,
+            usedPrefix,
+            isGroup: !!isGroup,
+            sender: msg.key.participant || (msg.key.fromMe ? remoteJid : remoteJid),
+            name: msg.pushName || '',
+          }).catch((e) => (console.warn('wallet:', String(e?.message || e).slice(0, 120)), false));
+          if (_wOk) return;
+        }
+
         // בקבוצת עוזר: "בוט תכין לי טבלה..." — מסירים את השם כדי שלא ייתפס כ"בוט <שאלה>" (צ'אט ישיר בלי ניתוב)
         if (isGroup && isAssistantGroup(remoteJid)) {
           const _sn = stripBotName(text);
