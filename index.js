@@ -4163,6 +4163,13 @@ async function handleChatMessage(sock, botJid, msg) {
             isGroup: !!isGroup,
             sender: msg.key.participant || (msg.key.fromMe ? remoteJid : remoteJid),
             name: msg.pushName || '',
+            isOwner: isOwnerMsg(msg, remoteJid),
+            isAdmin: await (async () => {
+              try {
+                if (isOwnerMsg(msg, remoteJid)) return true;
+                return await isSenderAdmin(sock, remoteJid, msg.key.participant || remoteJid);
+              } catch { return false; }
+            })(),
           }).catch((e) => (console.warn('wallet:', String(e?.message || e).slice(0, 120)), false));
           if (_wOk) return;
         }

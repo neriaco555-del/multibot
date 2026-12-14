@@ -55,6 +55,7 @@ function load() {
   }
   if (!db.users || typeof db.users !== 'object') db.users = {};
   if (!db.groups || typeof db.groups !== 'object') db.groups = {};
+  if (!db.raffles || typeof db.raffles !== 'object') db.raffles = {};
   return db;
 }
 function persist() {
@@ -94,7 +95,7 @@ export function W(userId, name) {
     coins: 0, totalEarned: 0, earnedToday: 0, dayKey: '',
     streak: 0, lastDaily: 0, lastWork: 0, lastWheel: 0,
     xpCarry: 0, doubleUntil: 0, shieldUntil: 0,
-    title: '', emoji: '', tickets: 0, petFood: 0,
+    title: '', emoji: '', tickets: 0, petFood: 0, pet: null,
     levels: {}, weeks: {}, leaguePaid: '', challengePaid: '',
   });
   if (name && name !== w.name) w.name = String(name).slice(0, 40);
@@ -219,7 +220,7 @@ function walletText(w, extra = '', lvl = null) {
     w.tickets ? `🎟️ כרטיסי הגרלה: ${w.tickets}` : '',
     w.petFood ? `🍖 אוכל לחיה: ${w.petFood}` : '',
     extra,
-    `\n➕ *יומי* · *עבודה* · *גלגל* · *חנות* · *העבר @חבר סכום* · *עשירים*`,
+    `\n➕ *יומי* · *עבודה* · *גלגל* · *חנות* · *הגרלה* · *חיה* · *העבר @חבר סכום* · *עשירים*`,
   ].filter(Boolean).join('\n');
 }
 
@@ -443,6 +444,86 @@ export async function handleWallet(ctx) {
     const fine = Math.max(5, Math.round(w.coins * 0.1));
     if (fine > 0 && w.coins > 0) { spend(w, Math.min(fine, w.coins)); addCoins(tw, Math.min(fine, w.coins)); }
     return send(`🚨 השוד נכשל — תפסו אותך ושילמת *${fmt(Math.min(fine, w.coins))} 🪙* פיצוי ל-@${digitsOf(target)}`, [target]);
+  }
+
+  // 🎟️ הגרלה קבוצתית — קופה שמתמלא מהכרטיסים
+  if (/^(הגרלה|raffle)$/i.test(cmd)) {
+    const s2 = load();
+    const r = (s2.raffles[jid] = s2.raffles[jid] || { entries: [], pot: 0, at: 0 });
+    const wk = weekStr();
+    if (r.week !== wk) { r.week = wk; r.entries = []; }
+    if (/^(בצע|הגרל|draw|בצוע)$/i.test(arg())) {
+      const isBoss = ctx.isAdmin || ctx.isOwner;
+      if (!isBoss) return send('🎟️ רק מנהל/בעלים יכול לבצע את ההגרלה.');
+      if (r.entries.length < 2) return send(`🎟️ צריך לפחות 2 משתתפים (יש ${r.entries.length}).`);
+      const count = r.entries.length;
+      const winner = r.entries[Math.floor(Math.random() * count)];
+      const ww = W(`${winner}@s.whatsapp.net`);
+      const pot = Math.max(100, r.pot || 0);
+      if (ww) addCoins(ww, pot);
+      r.entries = []; r.pot = 0; r.at = Date.now();
+      persist();
+      return send(`🎟️ *ההגרלה!* בין ${count} משתתפים...
+🏆 הזוכה: *${ww ? tag(ww) : winner}* — לוקח/ת *${fmt(pot)} 🪙*!`, [`${winner}@s.whatsapp.net`]);
+    }
+    const dig = digitsOf(sender);
+    if (r.entries.includes(dig)) return send(`🎟️ אתה כבר בהגרלה (${r.entries.length} משתתפים, קופה ${fmt(r.pot)} 🪙).`);
+    let used = 'כרטיס';
+    if ((w.tickets || 0) > 0) { w.tickets -= 1; }
+    else if (w.coins >= 200) { spend(w, 200); used = '200 🪙'; r.pot = (r.pot || 0) + 200; }
+    else return send(`🎟️ צריך כרטיס הגרלה או 200 🪙 (יש ${fmt(w.coins)}). קונים כרטיס ב-${prefix}קנה כרטיס`);
+    r.entries.push(dig);
+    r.pot = (r.pot || 0) + 50;
+    persist();
+    return send(`🎟️ נכנסת להגרלה (${used}) — ${r.entries.length} משתתפים, קופה *${fmt(r.pot)} 🪙*\nההכרזה: ${prefix}הגרלה בצע (מנהל)`);
+  }
+
+  // 🏁 חלוקת ליגה לכל הפעילים (מנהל/בעלים)
+  if (/^(ליגה-חלוקה|חלוקת-ליגה|league-pay)$/i.test(cmd)) {
+    if (!(ctx.isAdmin || ctx.isOwner)) return send('🏁 רק מנהל/בעלים יכול לחלק את בונוס הליגה.');
+    const s3 = load();
+    const wk = weekStr();
+    const g3 = s3.groups[jid];
+    if (!g3 || g3.week !== wk || !Object.keys(g3.counts || {}).length) return send('🏁 אין פעילות השבוע עדיין.');
+    const paid = [];
+    for (const [dig, n] of Object.entries(g3.counts)) {
+      if (n < 10) continue;
+      const uw = W(`${dig}@s.whatsapp.net`);
+      if (!uw || uw.leaguePaid === wk) continue;
+      uw.leaguePaid = wk;
+      addCoins(uw, 100);
+      paid.push(uw.name || dig);
+    }
+    persist();
+    if (!paid.length) return send('🏁 כולם כבר קיבלו את הבונוס השבוע.');
+    return send(`🏁 *בונוס ליגה חולק!* +100 🪙 לכל פעיל (10+ הודעות):\n${paid.map((n) => `• ${n}`).join('\n')}`);
+  }
+
+  // 🐾 חיה — מאמצים, מאכילים, מרוויחים
+  if (/^(חיה|pet)$/i.test(cmd)) {
+    if (!w.pet) {
+      if (w.coins < 400) return send(`🐾 אימוץ חיה עולה 400 🪙 (יש ${fmt(w.coins)}).`);
+      spend(w, 400);
+      const kinds = ['🐶 כלב', '🐱 חתול', '🦜 תוכי', '🐢 צב', '🐹 אוגר'];
+      w.pet = { kind: kinds[Math.floor(Math.random() * kinds.length)], born: Date.now(), lastFeed: 0, feeds: 0 };
+      persist();
+      return send(`🐾 אימצת ${w.pet.kind}! האכל אותה עם ${prefix}האכל (צריך אוכל 🍖 מהחנות) והיא תביא לך מטבעות כל יום.`);
+    }
+    const fed = w.pet.lastFeed ? dayStr(new Date(w.pet.lastFeed)) === dayStr() : false;
+    return send(`🐾 *${w.pet.kind}*\n🍖 אוכל: ${w.petFood} · האכלות: ${w.pet.feeds}\n${fed ? 'האכלת היום ✅' : `עוד לא האכלת היום — ${prefix}האכל`}`);
+  }
+
+  if (/^(האכל|feed)$/i.test(cmd)) {
+    if (!w.pet) return send(`🐾 אין לך חיה עדיין — ${prefix}חיה (400 🪙)`);
+    if (!(w.petFood > 0)) return send(`🍖 אין אוכל — קונים ב-${prefix}קנה אוכל (300 🪙) או זוכים בגלגל.`);
+    if (w.pet.lastFeed && dayStr(new Date(w.pet.lastFeed)) === dayStr()) return send('🐾 כבר האכלת היום — היא שבעה 😴');
+    w.petFood -= 1;
+    w.pet.lastFeed = Date.now();
+    w.pet.feeds = (w.pet.feeds || 0) + 1;
+    const gain = 15 + Math.floor(Math.random() * 36);
+    addCoins(w, gain);
+    persist();
+    return send(`${w.pet.kind} אכל בשמחה! 🍖 והביא לך *+${fmt(gain)} 🪙*\n🪙 יתרה: ${fmt(w.coins)}`);
   }
 
   // 🏁 ליגה שבועית — בונוס לכל הפעילים

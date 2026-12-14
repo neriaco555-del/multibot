@@ -307,9 +307,11 @@ export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxWidth
     }
     return lines.join('\n').slice(0, 3500);
   }
-  const pad = (s, w) => String(s ?? '') + ' '.repeat(Math.max(0, w - cellLen(s)));
-  const mk = (r) => '| ' + widths.map((w, i) => pad(r[i] ?? '', w)).join(' | ') + ' |';
-  const sep = '|' + widths.map((w) => '-' + '-'.repeat(w + 1)).join('|') + '|';
-  const body = [head.length ? mk(head) : '', sep, ...rows.map(mk)].filter(Boolean).join('\n');
+  const pad = (v, w) => String(v ?? '') + ' '.repeat(Math.max(0, w - cellLen(v)));
+  const ROWSEP = '  ';
+  const mk = (r) => widths.map((w, i) => pad(r[i] ?? '', w)).join(ROWSEP).trimEnd();
+  const headRow = head.length ? mk(head) : '';
+  const line = '─'.repeat(widths.reduce((a, b) => a + b, 0) + ROWSEP.length * (widths.length - 1));
+  const body = [headRow, headRow ? line : '', ...rows.map(mk)].filter((x) => x !== null && x !== '' || false).join('\n');
   return `${headLine}\n\`\`\`\n${body}\n\`\`\``;
 }
