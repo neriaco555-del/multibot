@@ -16,7 +16,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { chatAI } from './ai-chat.js';
 import { config } from './config.js';
 import { gdata } from './advanced.js';
-import { hasCurse, isBotAdmin, isSenderAdmin, deleteMsg, addWarn, clearWarns, kickParticipant } from './admin.js';
+import { hasCurse, isSenderAdmin, isMuted, deleteMsg, addWarn, clearWarns, muteUser } from './admin.js';
 
 const DB = new URL('./smartguard.json', import.meta.url);
 
@@ -175,14 +175,11 @@ async function punish(sock, jid, msg, sender, icon, reason) {
   console.log(`🛡️ ${icon} guard ${jid} ${dig}: ${reason} (אזהרה ${n}/3)`);
   let text = `${icon} ${reason} (אזהרה ${n}/3) (${who})`;
   if (n >= 3) {
-    const res = await kickParticipant(sock, jid, sender);
-    if (res.ok) {
-      clearWarns(gd, sender);
-      text = `${icon} ${reason} + ${who} הורחק לאחר 3 אזהרות. 🦵`;
-    } else {
-      const botAdmin = await isBotAdmin(sock, jid);
-      text = `${icon} ${reason} (אזהרה 3/3) — ההרחקה נכשלה${botAdmin ? '' : ' (הבוט חייב להיות מנהל)'}. (${who})`;
-    }
+    muteUser(gd, sender);
+    try { (await import('./advanced.js')).save(); } catch {}
+    clearWarns(gd, sender);
+    try { (await import('./advanced.js')).save(); } catch {}
+    text = `${icon} ${reason}\n🔇 ${who} הושתק אחרי 3 אזהרות — הודעותיו יימחקו עד שהבעלים יחליט מה לעשות איתו.\nלשחרור: ${config.BOT_PREFIX}שחרר · להרחקה: ${config.BOT_PREFIX}קיק`;
   }
   try {
     await sock.sendMessage(jid, { text, mentions: [sender] });
@@ -205,6 +202,12 @@ export async function smartGuard(ctx) {
   const sender = msg.key.participant || jid;
 
   const gd = gdata(jid);
+
+  // מושתק — מוחקים בשקט, בלי אזהרות ובלי הודעות
+  if (isMuted(gd, sender)) {
+    await deleteMsg(sock, jid, msg);
+    return true;
+  }
 
   // 1) קללות ומילים אסורות
   if (cfg.curses && text && hasCurse(text, gd.curseExtra)) {

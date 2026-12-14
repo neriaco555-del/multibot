@@ -25,7 +25,14 @@ import { config, isGroupAllowed } from './config.js';
 import { chatAI } from './ai-chat.js';
 import { generateImage } from './ai-image.js';
 import { searchYouTube, formatMediaResults, rankVideos } from './media-search.js';
+import { buildSongClip, fetchSongAssets } from './song-clip.js';
+import { sendSoundSticker, audioToOpus } from './sound-sticker.js';
+import sharp from 'sharp';
+import { STYLES as SONG_STYLES, renderStyle, renderCollage, styleById } from './song-styles.js';
+import { detectIntent, noteRequest, topSongs, renderWeeklyTop, renderMystery, renderVoiceCard, avatarSquare, pickSeed, answerMatches } from './song-extras.js';
 import { toStickerBuffer } from './sticker-utils.js';
+import { EdgeTTS } from 'node-edge-tts';
+import { listStickers, addSticker, setLabel, stickerBuffer, pickSticker, findByMsgId } from './sticker-library.js';
 
 
 
@@ -39,8 +46,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { translateText, searchWeb } from './web-search.js';
 
-import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent } from './advanced.js';
-import { hasBlockedLink, hasCurse, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
+import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent, addReminder, listReminders, removeReminder, parseReminderInput, fmtReminderTime, popDueReminders, allReminderJids, setBirthday, todayBirthdays } from './advanced.js';
+import { hasBlockedLink, hasCurse, clearWarnsMatching, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
 import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText,
@@ -653,6 +660,13 @@ function isOwnerMsg(msg, remoteJid) {
     }
     return false;
   } catch { return false; }
+}
+/** מספרי השולח (לצורך לוגים/אבחון) */
+function senderDigits(msg, remoteJid) {
+  try {
+    const c = msg.key.participant || remoteJid;
+    return resolveOwnPhone(c) || String(c).split('@')[0].replace(/\D/g, '');
+  } catch { return ''; }
 }
 // שליחה מורשית בזמן שבת (הודעות מעבר בלבד) — עוקפת את השקט הגלובלי
 function shabbatSend(sock, jid, content) {
@@ -1287,7 +1301,7 @@ async function gateAllows(sock, remoteJid, sender) {
 async function offerSongDownloads(sock, remoteJid, sender, q, offset = 0) {
   const query = String(q || '').trim().slice(0, 100);
   if (!(await gateAllows(sock, remoteJid, sender))) return false;
-  await sendTyping(sock, remoteJid, 1200);
+  await sendTyping(sock, remoteJid, 250);
   const results = await searchYouTube(`${query} שיר`, Math.min(30, offset + 10)).catch(() => []);
   const items = results.filter((v) => !v.live && (!v.seconds || v.seconds <= 20 * 60)).slice(offset, offset + 5);
   if (!items.length) {
@@ -1334,14 +1348,7 @@ async function offerMovieDownloads(sock, remoteJid, sender, q) {
   if (!(await gateAllows(sock, remoteJid, sender))) return false;
   if (query.length < 2) {
     await sock.sendMessage(remoteJid, { text:
-      `🎬 *הורדת סרטון — איך משתמשים?*\n\n` +
-      `כתוב: ${config.BOT_PREFIX}סרט ואחריו שם הסרטון.\n` +
-      `הבוט מחזיר 5 אפשרויות, ואז כותבים מספר 1-5 — ומוריד רק את הנבחר.\n\n` +
-      `📌 *דוגמאות:*\n` +
-      `• ${config.BOT_PREFIX}סרט טריילר אווטאר 2\n` +
-      `• ${config.BOT_PREFIX}סרט שיעור היסטוריה\n` +
-      `• ${config.BOT_PREFIX}סרט רקע טבע 4K\n\n` +
-      `🔗 *או פשוט שלח/י קישור* לעמוד/קובץ וידאו מהאתר — והבוט יוריד אותו (כל אתר ש-yt-dlp תומך בו).` });
+      '🎬 איזה סרטון להוריד? אפשר גם לשלוח לי קישור.' });
     return false;
   }
   // 🔗 קישור ישיר (אתר/קובץ) — מורידים ישר בלי רשימת אפשרויות
@@ -1383,7 +1390,7 @@ async function offerMovieDownloads(sock, remoteJid, sender, q) {
     }
     return true;
   }
-  await sendTyping(sock, remoteJid, 1200);
+  await sendTyping(sock, remoteJid, 250);
   const results = await searchYouTube(query, 10).catch(() => []);
   const ranked = rankVideos(results, query).filter((v) => !v.live);
   const shortEnough = ranked.filter((v) => !v.seconds || v.seconds <= MOVIE_MAX_SECONDS);
@@ -1708,11 +1715,274 @@ function getQuotedMessage(msg) {
 }
 
 /** תגובת אימוג'י על הודעת המשתמש (רק בקבוצות עוזר): "קיבלתי, עובד על זה". */
+// AI_BUSY_NOTE — לא משאירים שתיקה מוחלטת כשאין מנוע AI זמין (פעם בדקה לכל צ׳אט)
+const aiBusyAt = new Map();
+async function noteAiBusy(sock, jid) {
+  const last = aiBusyAt.get(jid) || 0;
+  if (Date.now() - last < 60000) return;
+  aiBusyAt.set(jid, Date.now());
+  try {
+    await sock.sendMessage(jid, { text: '👍 אני יכול לעזור עם זה — שאלו אותי שוב ואענה.' });
+  } catch {}
+}
+
 function ack(sock, msg, emoji) {
   try {
     const jid = msg.key.remoteJid;
     if (isAssistantGroup(jid)) sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {});
   } catch {}
+}
+
+/** 📦 הורדה ופענוח של קובץ ZIP של ערכת סטיקרים (Baileys לא תומך בזה מובנה). */
+async function downloadStickerPackZip(pack) {
+  const { createDecipheriv, createHmac, hkdfSync } = await import('node:crypto');
+  const url = pack?.url || (pack?.directPath ? `https://mmg.whatsapp.net${pack.directPath}` : '');
+  if (!url || !pack?.mediaKey) throw new Error('no-media');
+  const res = await fetch(url, { headers: { Origin: 'https://web.whatsapp.com' } });
+  if (!res.ok) throw new Error(`http ${res.status}`);
+  const enc = Buffer.from(await res.arrayBuffer());
+  const mediaKey = Buffer.from(pack.mediaKey);
+  const body = enc.subarray(0, enc.length - 10);
+  const mac = enc.subarray(enc.length - 10);
+  // שם המידע משתנה בין גרסאות — מנסים כמה וריאציות ומאמתים MAC
+  const infos = ['WhatsApp Sticker Pack Keys', 'WhatsApp Sticker-Pack Keys', 'Sticker Pack'];
+  let lastErr = null;
+  for (const info of infos) {
+    try {
+      const expanded = Buffer.from(hkdfSync('sha256', mediaKey, Buffer.alloc(32), Buffer.from(info), 112));
+      const iv = expanded.subarray(0, 16);
+      const cipherKey = expanded.subarray(16, 48);
+      const macKey = expanded.subarray(48, 80);
+      const calc = createHmac('sha256', macKey).update(iv).update(body).digest().subarray(0, 10);
+      if (!mac.equals(calc)) throw new Error('bad-mac');
+      const d = createDecipheriv('aes-256-cbc', cipherKey, iv);
+      const out = Buffer.concat([d.update(body), d.final()]);
+      const pad = out[out.length - 1];
+      return pad > 0 && pad <= 16 ? out.subarray(0, out.length - pad) : out;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('decrypt failed');
+}
+
+/** 📦 ערכת סטיקרים (ZIP) מהבעלים — מחלצת כל סטיקר ושומרת עם המשמעות שלו. */
+async function saveStickerPack(sock, msg, rj) {
+  const pack = msg.message?.stickerPackMessage || {};
+  const metas = Array.isArray(pack.stickers) ? pack.stickers : [];
+  const buf = await downloadStickerPackZip(pack);
+  if (!buf || buf.length < 1000) throw new Error('pack download failed');
+  const { fileURLToPath } = await import('node:url');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const zipPath = fileURLToPath(new URL('./sticker-pack-tmp.zip', import.meta.url));
+  fs.writeFileSync(zipPath, buf);
+  const tmpDir = fileURLToPath(new URL('./sticker-pack-tmp/', import.meta.url));
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {}
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const py = [
+    'import sys, zipfile',
+    'z = zipfile.ZipFile(sys.argv[1])',
+    'for n in z.namelist():',
+    '    if n.lower().endswith(".webp"):',
+    '        z.extract(n, sys.argv[2])',
+    '        print(n)',
+  ].join('\n');
+  const { stdout } = await promisify(execFile)('python3', ['-c', py, zipPath, tmpDir], { maxBuffer: 8 * 1024 * 1024 });
+  const names = String(stdout || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  let saved = 0;
+  console.log(`📦 pack meta: ${metas.length} רשומות, ${names.length} קבצים`);
+  for (let i = 0; i < Math.min(names.length, 80); i++) {
+    const name = names[i];
+    try {
+      const full = fileURLToPath(new URL(name, `file://${tmpDir.replace(/\/$/, '')}/`));
+      const data = fs.readFileSync(full);
+      if (!data.length) continue;
+      const base = name.split('/').pop();
+      // קודם לפי שם הקובץ, ואם אין — לפי הסדר בערכה
+      const meta =
+        metas.find((m) => String(m?.fileName || '').split('/').pop() === base) ||
+        metas[i] ||
+        {};
+      const label = String(meta.accessibilityLabel || (Array.isArray(meta.emojis) ? meta.emojis.join(' ') : '') || '').slice(0, 300);
+      const item = addSticker(data, { by: 'pack', msgId: `pack:${msg.key.id}:${base}` });
+      if (item) {
+        if (label) setLabel(item.id, label);
+        saved++;
+      }
+    } catch {}
+  }
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(zipPath, { force: true });
+  } catch {}
+  console.log(`📦 sticker pack: ${saved}/${names.length} נשמרו`);
+  await sock.sendMessage(rj, {
+    text: `📦 נשמרו ${saved} סטיקרים מהערכה "${String(pack.name || '').slice(0, 40)}" (סה"כ ${listStickers().length} בספרייה).${saved ? '' : '\nאם לא נשמר כלום — שלח אותם אחד-אחד ואשמור כל אחד.'}`,
+  });
+  return saved;
+}
+
+/** 🎯 בחירת הסטיקר המתאים ביותר להודעה ולתשובה (AI + נפילה להתאמת מילים). */
+const stickerLastAt = new Map();
+async function chooseSticker({ jid, userText, answer }) {
+  const items = listStickers().filter((x) => x.label);
+  if (!items.length) return null;
+  // לא מציף: סטיקר לכל 90 שניות בצ'אט
+  const last = stickerLastAt.get(jid) || 0;
+  if (Date.now() - last < 90000) return null;
+  let picked = null;
+  try {
+    const catalog = items.map((x, i) => `${i + 1}. ${x.label}`).join('\n');
+    const { text } = await chatAI(
+      [
+        `הודעת המשתמש: "${String(userText || '').slice(0, 400)}"`,
+        answer ? `תשובת הבוט: "${String(answer).slice(0, 400)}"` : '',
+        'סטיקרים זמינים:',
+        catalog,
+        'בחר את הסטיקר שהכי מתאים לרגע. אם אין סטיקר ממש מתאים — בחר 0.',
+        'החזר JSON בלבד: {"n": <מספר>}',
+      ].filter(Boolean).join('\n'),
+      [],
+      { system: 'אתה בוחר סטיקר מתאים לשיחה. JSON בלבד, בלי הסברים.', json: true, quality: 'fast', maxTokens: 40, temperature: 0 },
+    );
+    const m = String(text || '').match(/\{[\s\S]*?\}/);
+    if (m) {
+      const j = JSON.parse(m[0]);
+      const n = Number(j.n);
+      if (n >= 1 && n <= items.length) picked = items[n - 1];
+    }
+  } catch {}
+  if (!picked) picked = pickSticker(`${userText || ''} ${answer || ''}`);
+  if (!picked) return null;
+  stickerLastAt.set(jid, Date.now());
+  return picked;
+}
+
+/** 🖼️ ספריית סטיקרים — רק מהבעלים, רק בפרטי: שמירה + לימוד משמעות. */
+async function ownerStickerFlow(sock, msg) {
+  const rj = String(msg?.key?.remoteJid || '');
+  if (!rj || rj.endsWith('@g.us')) return;
+  if (!msg?.message) return;
+  if (!isOwnerMsg(msg, rj)) return;
+  if (msg.message.stickerPackMessage) {
+    try {
+      await saveStickerPack(sock, msg, rj);
+    } catch (e) {
+      console.warn('sticker pack fail:', String(e?.message || e).slice(0, 120));
+      try {
+        await sock.sendMessage(rj, { text: '😕 לא הצלחתי לקרוא את הערכה. שלח את הסטיקרים אחד-אחד ואשמור כל אחד.' });
+      } catch {}
+    }
+    return;
+  }
+  const isSticker = !!msg.message.stickerMessage;
+  const q = msg.message.extendedTextMessage;
+  const quotedSticker = !!q?.contextInfo?.quotedMessage?.stickerMessage;
+  if (!isSticker && !quotedSticker) return;
+  try {
+    if (isSticker) {
+      const sid = msg.key.id;
+      if (findByMsgId(sid)) return;
+      const buf = await downloadMediaRetry(msg, 'sticker-lib');
+      if (!buf || buf.length < 500) throw new Error('download failed');
+      const item = addSticker(buf, { by: msg.pushName || 'owner', msgId: sid });
+      let guess = '';
+      try {
+        guess = await describeImage(
+          buf,
+          'העתק את המשפט או הטקסט שכתוב על הסטיקר. אם אין טקסט — כתוב במשפט קצר מתי מתאים להשתמש בסטיקר הזה.',
+        );
+      } catch {}
+      if (item && guess) setLabel(item.id, String(guess).slice(0, 300));
+      console.log(`🖼️ sticker saved (${listStickers().length} בספרייה)`);
+      await sock.sendMessage(rj, {
+        text: `🖼️ נשמר בספרייה (${listStickers().length} סטיקרים).${guess ? `\n🧠 מה שהבנתי: "${String(guess).slice(0, 160)}"` : ''}\nאם זה לא מדויק — הגב לסטיקר הזה עם המשמעות במילים שלך.`,
+      });
+      return;
+    }
+    const text = String(q?.text || '').trim();
+    if (!text) return;
+    const target = findByMsgId(q?.contextInfo?.stanzaId);
+    if (!target) return;
+    setLabel(target.id, text);
+    await sock.sendMessage(rj, { text: `✍️ עודכן: הסטיקר ייוחס ל-"${text.slice(0, 100)}".` });
+  } catch (e) {
+    console.warn('sticker lib fail:', String(e?.message || e).slice(0, 120));
+    try {
+      await sock.sendMessage(rj, { text: '😕 לא הצלחתי לשמור את הסטיקר, נסה לשלוח שוב.' });
+    } catch {}
+  }
+}
+
+/** פענוח תזכורת בשפה חופשית כשלוכסן המקומי לא הצליח. מחזיר {at|daily,text}, {error:'no-text'} או null. */
+async function aiReminderParse(arg) {
+  const stamp = new Date().toLocaleString('he-IL', {
+    weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  try {
+    const { text } = await chatAI(
+      [
+        `השעה עכשיו: ${stamp} (שעון ישראל).`,
+        `בקשת התזכורת: "${String(arg).slice(0, 300)}"`,
+        'החזר JSON בלבד, באחד מהמצבים:',
+        '{"minutes": <דקות מעכשיו>} / {"time":"HH:MM","dayOffset":0|1} / {"daily":"HH:MM"}',
+        'והוסף תמיד "text": "<מה להזכיר, בלי מילות הזמן>".',
+        'אם אין זמן ברור בבקשה — {"error":"no-time"}. אם יש זמן אבל אין מה להזכיר — {"error":"no-text"}.',
+      ].join('\n'),
+      [],
+      { system: 'אתה מחלץ זמן מטקסט עברי לתזכורת. מחזיר JSON בלבד, בלי הסברים.', json: true, quality: 'fast', maxTokens: 200 },
+    );
+    const m = String(text || '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const j = JSON.parse(m[0]);
+    const rtext = String(j.text || '').trim().slice(0, 200);
+    if (j.error) return { error: String(j.error) };
+    if (Number.isFinite(j.minutes) && j.minutes >= 1 && j.minutes <= 43200) {
+      return rtext ? { at: Date.now() + j.minutes * 60000, text: rtext, durationMin: Math.round(j.minutes) } : { error: 'no-text' };
+    }
+    if (/^\d{1,2}:\d{2}$/.test(String(j.daily || ''))) {
+      return rtext ? { daily: String(j.daily), text: rtext } : { error: 'no-text' };
+    }
+    if (/^\d{1,2}:\d{2}$/.test(String(j.time || ''))) {
+      const [h, mi] = String(j.time).split(':').map(Number);
+      if (h > 23 || mi > 59) return null;
+      const d = new Date();
+      d.setDate(d.getDate() + (j.dayOffset === 1 ? 1 : 0));
+      d.setHours(h, mi, 0, 0);
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      return rtext ? { at: d.getTime(), text: rtext } : { error: 'no-text' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** שליחת כל התזכורות שהגיע זמנן (רץ כל 20 שניות). */
+async function fireDueReminders(sock) {
+  if (!sock) return;
+  for (const jid of allReminderJids()) {
+    let due = [];
+    try {
+      due = popDueReminders(jid);
+    } catch (e) {
+      console.warn('reminders pop:', String(e?.message || e).slice(0, 120));
+      continue;
+    }
+    for (const r of due) {
+      const lines = [`⏰ *תזכורת${r.daily ? ' יומית' : ''}!`, `📝 ${r.text}`];
+      if (r.name) lines.push(`👤 ${r.name}`);
+      try {
+        await sock.sendMessage(jid, { text: lines.join('\n'), mentions: r.by ? [r.by] : [] });
+        console.log(`⏰ reminder sent -> ${jid}: ${r.text}`);
+      } catch (e) {
+        console.warn('reminders send:', String(e?.message || e).slice(0, 120));
+      }
+    }
+  }
 }
 
 /** בונה טבלה ושולח כתמונה (ואם הציור נכשל — כטקסט). */
@@ -2001,10 +2271,11 @@ async function schedulerTick() {
       }
     } catch {}
     checkBroadcastPolls(sock).catch(() => {});
+    fireDueReminders(sock).catch(() => {});
+    tickGroupTools(sock).catch(() => {});
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
     refreshLiveGroups(sock).catch(() => {});
     dealsTick(sock).catch((e) => console.warn('deals tick:', (e?.message || '').slice(0, 120)));
-    tickGroupTools(sock).catch(() => {});
     maybeUpdateYtDlp().catch(() => {});
     if (!globalThis.__instinctResolved) {
       globalThis.__instinctResolved = true;
@@ -2094,6 +2365,633 @@ async function schedulerTick() {
   }
 }
 
+// 🙋 "בוט ..." / "מולטי, ..." בראש ההודעה = פנייה לבוט (גם בלי !)
+const CALLS_BOT_LEAD = /^\s*(?:היי|הי|שלום|אהלן|הלו|נו|תגיד|תגידי)?[\s,]*ה?(?:מולטי(?:[\s-]?בוט)?|בוט|עוזרת?)(?=[\s,:!?.\-—]|$)/iu;
+
+// 🎵 קבוצת "קליפ שיר": הבוט עושה שם דבר אחד בלבד — שם שיר נכנס, קליפ של 30 שניות
+// (עטיפת השיר באנימציה + האודיו של הקטע הכי טוב) יוצא. שום צ'אט, שום פקודה, שום AI.
+let SONG_CLIP_JID = (process.env.SONG_CLIP_GROUP || '').trim();
+const SONG_CLIP_INVITE = (process.env.SONG_CLIP_INVITE || '').trim().replace(/^.*?chat\.whatsapp\.com\//i, '').replace(/[?#].*$/, '');
+
+const SONG_CARD_BG = new URL('./assets/player-bg.png', import.meta.url).pathname;
+const SOUND_STICKER_SECONDS = Math.max(2, Math.min(10, Number(process.env.SOUND_STICKER_SECONDS) || 10));
+/** תקרת הקטע שנשלח בסטיקר: הקטע שמספקים Deezer/iTunes הוא 30 שניות. */
+const SONG_MAX_SECONDS = 30;
+const SONG_MIN_SECONDS = 3;
+const SONG_CLIP_NOISE = /^(?:היי|הי|שלום|אהלן|הלו|בוקר טוב|ערב טוב|לילה טוב|תודה(?:\s*רבה)?|סבבה|אוקיי?|בסדר|חחח+|וואו+|מה נשמע|מה קורה|אחלה|מגניב|יפה|נכון|עזרה|תפריט|התחל|בוט|מולטי|מי אתה|מה אתה יודע|איך עובד)[\s!.,?]*$/iu;
+const songClipQueue = [];
+let songClipBusy = false;
+/** בחירת עיצוב ממתינה: `${jid}:${sender}` → { q, title, artist, coverPath, audioPath, at } */
+const songStylePending = new Map();
+const STYLE_TTL = 10 * 60 * 1000;
+
+async function runSongClipQueue() {
+  if (songClipBusy) return;
+  songClipBusy = true;
+  try {
+    while (songClipQueue.length) {
+      const job = songClipQueue.shift();
+      let assets = job.assets || null;
+      const ownAssets = !assets;
+      try {
+        // 🔉 סטיקר קולי בעיצוב שנבחר (אם נשלף כבר בבחירת העיצוב — לא מורידים שוב)
+        if (!assets) assets = await fetchSongAssets(job.q);
+        const [artist, ...rest] = String(assets.title || '').split(' - ');
+        const songName = rest.join(' - ') || artist;
+        const res = await sendSoundSticker(job.sock, job.jid, {
+          coverPath: assets.coverPath,
+          audioPath: assets.audioPath,
+          title: rest.length ? songName : job.q,
+          artist: rest.length ? artist : '',
+          styleId: job.styleId || 'frame',
+          start: job.start ?? 0,
+          seconds: job.seconds ?? SOUND_STICKER_SECONDS,
+          emoji: '🎵',
+        });
+        const from = Number(job.start) || 0;
+        const to = from + (Number(job.seconds) || SOUND_STICKER_SECONDS);
+        console.log(`🔉 סטיקר קולי נשלח [${job.styleId || 'frame'}] ${from}-${to}s: ${assets.title.slice(0, 50)} (${Math.round(res.bytes / 1024)}KB)`);
+      } catch (e) {
+        console.warn('🎵 song clip fail:', String(e?.message || e).slice(0, 140));
+        await job.sock.sendMessage(job.jid, { text: `😕 לא מצאתי את "${job.q.slice(0, 40)}" — נסו שם שיר + זמר.` }, { quoted: job.msg }).catch(() => {});
+      } finally {
+        // נכסים שנשלפו כאן נמחקים; נכסים של בחירת עיצוב נשארים לעריכה חוזרת
+        if (ownAssets) { try { assets?.cleanup(); } catch {} }
+        assets = null;
+      }
+    }
+  } finally {
+    songClipBusy = false;
+  }
+}
+
+/** מוסיף בקשת סטיקר-שיר לתור (משותף לכל הקבוצות). */
+function queueSongSticker(sock, jid, q, msg, styleId = 'frame') {
+  songClipQueue.push({ sock, msg, jid, q, styleId });
+  runSongClipQueue().catch((e) => console.warn('🎵 queue:', String(e?.message || '').slice(0, 120)));
+  return songClipQueue.length;
+}
+
+const styleKey = (jid, sender) => `${jid}:${sender}`;
+const styleMenuText = () =>
+  '🎨 *בחרו עיצוב לסטיקר:*\n'
+  + SONG_STYLES.map((st, i) => `${i + 1}. ${st.emoji} ${st.label}`).join('\n')
+  + '\n\n✂️ *רוצים קטע אחר מהשיר?* הוסיפו שניות אחרי המספר:\n'
+  + '• *1* — עיצוב 1, הקטע הרגיל\n'
+  + '• *1 18* — עיצוב 1, משניה 18 עד סוף הקטע\n'
+  + '• *1 18-28* — עיצוב 1, משניה 18 עד 28\n'
+  + '• *1 20s* — עיצוב 1, 20 שניות מההתחלה\n\n'
+  + `אפשר לבחור קטע מתוך ${SONG_MAX_SECONDS} השניות של השיר.`;
+
+/** מפרש מפרט קטע: "18" (התחלה), "18-28" (טווח), "20s" (אורך). */
+function parseSegment(spec) {
+  const t = String(spec || '').trim().replace(/[–—]/g, '-').replace(/\s+/g, '');
+  if (!t) return null;
+  let m = t.match(/^(\d{1,2})-(\d{1,2})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    return b > a ? { start: a, end: b } : null;
+  }
+  m = t.match(/^(\d{1,2})(?:s|ש|שנ|שניות)$/i);
+  if (m) return { seconds: Number(m[1]) };
+  m = t.match(/^(\d{1,2})$/);
+  if (m) return { start: Number(m[1]) };
+  return null;
+}
+
+/** מכניס את הקטע לטווח שהשיר מאפשר (עד 30 שניות). */
+function normSegment(seg = {}) {
+  const MIN = SONG_MIN_SECONDS;
+  const MAX = SONG_MAX_SECONDS;
+  const hasStart = seg.start != null;
+  const hasEnd = seg.end != null;
+  const hasLen = seg.seconds != null;
+  const st0 = hasStart ? Math.max(0, Math.min(Number(seg.start) || 0, MAX - MIN)) : 0;
+  let len;
+  if (hasLen) len = Number(seg.seconds);
+  else if (hasEnd) len = Math.min(Number(seg.end) || 0, MAX) - st0;
+  else if (hasStart) len = MAX - st0;
+  else len = SOUND_STICKER_SECONDS;
+  if (!Number.isFinite(len) || len <= 0) len = SOUND_STICKER_SECONDS;
+  len = Math.max(MIN, Math.min(len, MAX));
+  const st = st0 + len > MAX ? Math.max(0, MAX - len) : st0;
+  return { start: Math.round(st), seconds: Math.round(len) };
+}
+
+/** מפרש הודעת בחירה: מספר/שם עיצוב + מפרט קטע אופציונלי. */
+function parseStyleText(text) {
+  let t = String(text || '').trim().replace(/^[!/]\s*/, '').replace(/[,،]/g, ' ').replace(/\s+/g, ' ').trim();
+  let styleId = null;
+  const num = t.match(/^(\d{1,2})(?=$|\s)/);
+  if (num) {
+    styleId = SONG_STYLES[Number(num[1]) - 1]?.id || null;
+    t = t.slice(num[1].length).trim();
+  }
+  if (!styleId) {
+    const byName = SONG_STYLES.find((st) => t.includes(st.label) || t.toLowerCase().includes(st.id))
+      || SONG_STYLES.find((st) => t.includes(st.label.split(' ')[0]));
+    if (byName) {
+      styleId = byName.id;
+      t = t.replace(byName.label, ' ').replace(byName.label.split(' ')[0], ' ').trim();
+    }
+  }
+  const parts = t.split(' ').filter(Boolean);
+  const seg = parseSegment(parts[0]);
+  const rest = parts.slice(seg ? 1 : 0).join(' ').trim();
+  return { styleId, seg, rest };
+}
+
+/**
+ * שולח תצוגה מקדימה של שלושת העיצובים וממתין לבחירה.
+ * שומר את נכסי השיר (עטיפה+אודיו) עד הבחירה, ומוחק אחרי 10 דקות.
+ */
+async function offerSongStyles(sock, jid, sender, q, msg) {
+  await sock.sendMessage(jid, { react: { text: '🎨', key: msg.key } }).catch(() => {});
+  const assets = await fetchSongAssets(q);
+  const [artist, ...rest] = String(assets.title || '').split(' - ');
+  const title = rest.length ? rest.join(' - ') : q;
+  const artistName = rest.length ? artist : '';
+
+  try { noteRequest({ title, artist: artistName, coverUrl: assets.coverUrl }); } catch {}
+
+  const collage = await renderCollage({ coverPath: assets.coverPath, title, artist: artistName });
+  await sock.sendMessage(jid, { image: collage, caption: styleMenuText() })
+
+  const key = styleKey(jid, sender);
+  const prev = songStylePending.get(key);
+  if (prev?.assets?.cleanup) { try { prev.assets.cleanup(); } catch {} }
+  const myPrev = myStickerPending.get(key);
+  if (myPrev?.avatarPath) { try { fs.unlinkSync(myPrev.avatarPath); } catch {} myStickerPending.delete(key); }
+  songStylePending.set(key, { q, title, artist: artistName, assets, at: Date.now() });
+  setTimeout(() => {
+    const cur = songStylePending.get(key);
+    if (cur && Date.now() - cur.at >= STYLE_TTL) {
+      try { cur.assets?.cleanup?.(); } catch {}
+      songStylePending.delete(key);
+    }
+  }, STYLE_TTL + 5000).unref?.();
+  return songClipQueue.length;
+}
+
+/**
+ * בחירת עיצוב וקטע מההודעה ("1", "1 18-28", "ניאון 20s").
+ *
+ * אחרי שהסטיקר נשלח הבחירה נשארת פתוחה לאותם נכסים, כדי שאפשר יהיה לשלוח
+ * שוב עם קטע אחר ("2 12-22") בלי להוריד את השיר מחדש. בהודעה שאחרי השליחה
+ * ממשיכים רק אם צוין קטע מפורש, כדי לא לחטוף מספרים של משחקים אחרים.
+ */
+async function trySongStyleChoice(sock, jid, sender, text, msg) {
+  const key = styleKey(jid, sender);
+  const pend = songStylePending.get(key);
+  if (!pend || Date.now() - pend.at > STYLE_TTL) {
+    if (pend) { try { pend.assets?.cleanup?.(); } catch {} songStylePending.delete(key); }
+    return false;
+  }
+  const { styleId: picked, seg } = parseStyleText(text);
+  const styleId = picked || pend.lastStyle || null;
+  if (!styleId) return false;
+  if (pend.lastStyle && !(seg && (seg.end != null || seg.seconds != null))) return false;
+
+  const range = normSegment(seg ? { ...seg } : {});
+  pend.lastStyle = styleId;
+  pend.lastRange = range;
+  songClipQueue.push({
+    sock, msg, jid, q: pend.q, styleId, assets: pend.assets,
+    start: range.start, seconds: range.seconds,
+  });
+  runSongClipQueue().catch((e) => console.warn('🎵 queue:', String(e?.message || '').slice(0, 120)));
+  await sock.sendMessage(jid, { react: { text: '✨', key: msg.key } }).catch(() => {});
+  return true;
+}
+
+/* ============ 🎵 קבוצת הסטיקרים: תפריט, משחק נחש, מצעד ============ */
+
+const SONG_MENU_TEXT = [
+  '🎵 *מה אפשר לעשות כאן — בלי פקודות, פשוט לכתוב*',
+  '',
+  '*🎨 סטיקר לשיר*',
+  'כתבו שם שיר וזמר — למשל: עומר אדם מלכת הדור',
+  'הבוט שולח ארבעה עיצובים ואתם בוחרים מספר.',
+  '',
+  '*✂️ בחירת הקטע* — הוסיפו שניות אחרי המספר:',
+  '1 — העיצוב הראשון, הקטע הרגיל',
+  '2 18-28 — עיצוב 2, משניה 18 עד 28',
+  '3 20s — עיצוב 3, 20 שניות',
+  '',
+  '*🎯 נחש את השיר* — כתבו: נחש',
+  '*🎲 תפתיע אותי* — כתבו: תפתיע',
+  '*📊 מצעד השבוע* — כתבו: מצעד',
+  '*🎧 הסטיקר שלי* — כתבו: הסטיקר שלי (בוחרים עיצוב לתמונה שלכם)',
+  '*🎵 שיר על סטיקר* — שלחו סטיקר וכתבו לאיזה שיר להוסיף',
+  '*❓ התפריט* — כתבו: עזרה',
+  '',
+  'הקטעים נחתכים מתוך 30 השניות של השיר.',
+].join('\n');
+
+/** מצב משחק "נחש את השיר" — אחד לקבוצה. */
+const songGuess = new Map();
+
+const webpSticker = (png) => sharp(png).resize(512, 512, { fit: 'cover' }).webp({ quality: 88 }).toBuffer();
+
+async function sendSongMenu(sock, jid) {
+  try {
+    const png = fs.readFileSync(new URL('./assets/song-menu.png', import.meta.url));
+    await sock.sendMessage(jid, { sticker: await webpSticker(png) }).catch(() => {});
+  } catch (e) {
+    console.warn('🎵 menu sticker:', String(e?.message || '').slice(0, 80));
+  }
+  await sock.sendMessage(jid, { text: SONG_MENU_TEXT }).catch(() => {});
+}
+
+async function sendWeeklyTop(sock, jid) {
+  const items = topSongs(5);
+  if (!items.length) {
+    await sock.sendMessage(jid, { text: '📊 עוד אין מספיק בקשות שיר כדי לבנות מצעד — בקשו כמה שירים ואז כתבו "מצעד".' }).catch(() => {});
+    return;
+  }
+  const png = await renderWeeklyTop(items);
+  await sock.sendMessage(jid, { sticker: await webpSticker(png) }).catch(() => {});
+}
+
+const myStickerPending = new Map();
+const MY_STICKER_TTL = 5 * 60 * 1000;
+
+/** שולח את התמונה האישית בארבעת העיצובים וממתין לבחירה. */
+async function sendMySticker(sock, jid, sender, msg) {
+  let url = '';
+  try { url = await sock.profilePictureUrl(sender, 'image'); } catch {}
+  if (!url) {
+    await sock.sendMessage(jid, { text: '🎧 אין תמונת פרופיל לשימוש — שימו תמונה וכתבו שוב "הסטיקר שלי".' }).catch(() => {});
+    return;
+  }
+  const av = await avatarSquare(url);
+  const name = msg.pushName || 'שלי';
+  try {
+    const collage = await renderCollage({ coverPath: av, title: name, artist: 'הסטיקר שלי' });
+    const key = styleKey(jid, sender);
+    const prev = myStickerPending.get(key);
+    if (prev?.avatarPath) { try { fs.unlinkSync(prev.avatarPath); } catch {} }
+    myStickerPending.set(key, { avatarPath: av, name, at: Date.now() });
+    await sock.sendMessage(jid, {
+      image: collage,
+      caption: '🎧 *הסטיקר שלך* — באיזה עיצוב?\n'
+        + SONG_STYLES.map((st, n) => `${n + 1}. ${st.emoji} ${st.label}`).join('\n')
+        + '\n0. התמונה כמו שהיא\n\n'
+        + '*אפשר לשלב שיר באותה הודעה:*\n2 עומר אדם מלכת הדור',
+    }).catch(() => {});
+    setTimeout(() => {
+      const cur = myStickerPending.get(key);
+      if (cur && Date.now() - cur.at >= MY_STICKER_TTL) {
+        try { fs.unlinkSync(cur.avatarPath); } catch {}
+        myStickerPending.delete(key);
+      }
+    }, MY_STICKER_TTL + 5000).unref?.();
+  } catch (e) {
+    try { fs.unlinkSync(av); } catch {}
+    throw e;
+  }
+}
+
+/* ---- 🎵 שיר + עיצוב לתמונה או לסטיקר שנשלח ---- */
+const stickerSongPending = new Map();
+const STICKER_SONG_TTL = 5 * 60 * 1000;
+
+const SONG_ASK_TEXT = '🎵 *איזה שיר להוסיף?*\n'
+  + 'כתבו שם שיר וזמר — למשל: עומר אדם מלכת הדור\n'
+  + 'אפשר גם קטע: עומר אדם מלכת הדור 18-28\n\n'
+  + 'בלי שיר? כתבו: בלי';
+
+const VOICE_ASK_TEXT = '🎧 *קיבלתי את ההקלטה.* באיזה עיצוב לשים אותה?\n'
+  + SONG_STYLES.map((st, i) => `${i + 1}. ${st.emoji} ${st.label}`).join('\n')
+  + '\n0. בלי תבנית\n\n'
+  + 'רוצה עטיפה של שיר אמיתי? הוסף שם:\n2 עומר אדם מלכת הדור';
+
+const DESIGN_ASK_TEXT = '🎨 *באיזה עיצוב?*\n'
+  + SONG_STYLES.map((st, i) => `${i + 1}. ${st.emoji} ${st.label}`).join('\n')
+  + '\n0. התמונה כמו שהיא\n\n'
+  + '*אפשר לשלב הכל בהודעה אחת:*\n2 עומר אדם מלכת הדור';
+
+const mediaFiles = (p) => [p.pngPath, p.avatarPath, p.audioPath, p.voiceCard].filter(Boolean);
+
+function dropStickerSong(key) {
+  const p = stickerSongPending.get(key);
+  if (!p) return;
+  if (p.timer) clearTimeout(p.timer);
+  for (const f of mediaFiles(p)) { try { fs.unlinkSync(f); } catch {} }
+  stickerSongPending.delete(key);
+}
+
+/** מוציא את ההמתנה מהמפה בלי למחוק את הקבצים — הם נמחקים רק אחרי הרינדור. */
+function takePending(key) {
+  const p = stickerSongPending.get(key);
+  if (!p) return null;
+  if (p.timer) clearTimeout(p.timer);
+  stickerSongPending.delete(key);
+  return p;
+}
+
+function keepPending(key, pend) {
+  stickerSongPending.set(key, pend);
+  pend.timer = setTimeout(() => {
+    const now = stickerSongPending.get(key);
+    if (now && Date.now() - now.at >= STICKER_SONG_TTL) dropStickerSong(key);
+  }, STICKER_SONG_TTL + 5000);
+  pend.timer.unref?.();
+}
+
+function askText(sock, jid, text) {
+  return sock.sendMessage(jid, { text }).catch(() => {});
+}
+
+/** מפרש "עיצוב + שיר" מאותה הודעה: "2 עומר אדם מלכת הדור". */
+function parseDesignAndSong(text) {
+  let t = String(text || '').trim().replace(/[,،]/g, ' ').replace(/\s+/g, ' ').trim();
+  let styleId = null;
+  const m = t.match(/^(\d{1,2})(?=$|\s)/);
+  if (m) {
+    const n = Number(m[1]);
+    styleId = n === 0 ? 'plain' : (SONG_STYLES[n - 1]?.id || null);
+    t = t.slice(m[1].length).trim();
+  }
+  if (!styleId) {
+    const byName = SONG_STYLES.find((st) => t.includes(st.label) || t.toLowerCase().includes(st.id))
+      || SONG_STYLES.find((st) => t.includes(st.label.split(' ')[0]));
+    if (byName) {
+      styleId = byName.id;
+      t = t.replace(byName.label, ' ').replace(byName.label.split(' ')[0], ' ').trim();
+    }
+  }
+  return { styleId, rest: t };
+}
+
+/** מפצל שאילתת שיר ממפרט קטע בסוף ההודעה ("... 18-28" / "... 20s"). */
+function splitQuerySegment(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^(.*?)\s+((?:\d{1,2}\s*-\s*\d{1,2})|(?:\d{1,2}\s*(?:s|ש|שניות)))$/i);
+  if (m && m[1].trim().length >= 2) return { query: m[1].trim(), seg: parseSegment(m[2]) };
+  return { query: t, seg: null };
+}
+
+/** איפה נמצאת התמונה ולמי היא מיוחסת. */
+function coverFor(pend) {
+  return pend.mode === 'mine'
+    ? { coverPath: pend.avatarPath, title: pend.name || 'שלי', artist: 'הסטיקר שלי' }
+    : { coverPath: pend.pngPath, title: '', artist: '' };
+}
+
+/** תמונה או סטיקר שהתקבלו — שומרים ושואלים לעיצוב ולשיר. */
+async function onIncomingMedia(sock, jid, sender, msg) {
+  const key = styleKey(jid, sender);
+  const isSticker = !!msg.message?.stickerMessage;
+  let buf = null;
+  try { buf = await downloadMediaMessage(msg, 'buffer', {}); } catch {}
+  if (!buf?.length) return;
+  try {
+    const png = isSticker
+      ? await sharp(buf).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer()
+      : await sharp(buf).resize(512, 512, { fit: 'cover', position: 'centre' }).png().toBuffer();
+    const path = `/tmp/stk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.png`;
+    fs.writeFileSync(path, png);
+    dropStickerSong(key);
+    keepPending(key, { mode: 'media', pngPath: path, styleId: null, at: Date.now() });
+    console.log(`🎵 media-in: ${isSticker ? 'sticker' : 'image'} → asking design+song`);
+    await askText(sock, jid, DESIGN_ASK_TEXT);
+  } catch (e) {
+    console.warn('🎵 media-in fail:', String(e?.message || '').slice(0, 120));
+  }
+}
+
+/** הקלטה קולית שהתקבלה — הופכים ל-Ogg/Opus ומבקשים עיצוב. */
+async function onIncomingAudio(sock, jid, sender, msg) {
+  const key = styleKey(jid, sender);
+  let buf = null;
+  try { buf = await downloadMediaMessage(msg, 'buffer', {}); } catch {}
+  if (!buf?.length) return;
+  const base = `/tmp/voice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const src = `${base}.in`;
+  const ogg = `${base}.ogg`;
+  try {
+    fs.writeFileSync(src, buf);
+    await audioToOpus(src, ogg, 30);
+    try { fs.unlinkSync(src); } catch {}
+    const card = await renderVoiceCard({ name: msg.pushName || '', seconds: 0 });
+    const cardPath = `${base}.png`;
+    fs.writeFileSync(cardPath, card);
+    dropStickerSong(key);
+    keepPending(key, { mode: 'audio', audioPath: ogg, voiceCard: cardPath, at: Date.now() });
+    console.log(`🎙️ voice-in: ${Math.round(fs.statSync(ogg).size / 1024)}KB → asking design`);
+    await askText(sock, jid, VOICE_ASK_TEXT);
+  } catch (e) {
+    try { fs.unlinkSync(src); } catch {}
+    try { fs.unlinkSync(ogg); } catch {}
+    console.warn('🎙️ voice-in fail:', String(e?.message || '').slice(0, 120));
+    await askText(sock, jid, '😕 לא הצלחתי לקרוא את ההקלטה — נסו שוב.');
+  }
+}
+
+/** מטפל בתשובה: בחירת עיצוב, שם שיר, או "בלי". */
+async function finishStickerSong(sock, jid, sender, msg, text) {
+  const key = styleKey(jid, sender);
+  const pend = stickerSongPending.get(key);
+  if (!pend) return false;
+
+  const raw = String(text || '').trim();
+  const isSkip = /^(?:בלי(?:\s*שיר)?|דלג|לא|none|skip)$/i.test(raw);
+  const { styleId: picked, rest } = parseDesignAndSong(raw);
+  const styleId = picked || pend.styleId || null;
+
+  // 🎙️ הקלטה של המשתמש — האודיו הוא שלה, העיצוב והעטיפה לבחירה
+  if (pend.mode === 'audio') {
+    const finalStyle = styleId || pend.styleId || 'plain';
+    takePending(key);
+    let assets = null;
+    try {
+      let cover = pend.voiceCard;
+      // "בלי" בהקלטה = בלי שיר, רק כרטיס ההקלטה. כל טקסט אחר נחשב שם שיר לעטיפה.
+      const wantSong = !isSkip && rest && rest.length >= 2 && !/^(?:בלי|בלי שיר|דלג|לא)$/i.test(rest.trim());
+      if (wantSong) {
+        assets = await fetchSongAssets(rest);
+        cover = assets.coverPath;
+      }
+      await sendSoundSticker(sock, jid, {
+        coverPath: cover,
+        audioPath: pend.audioPath,
+        title: '',
+        artist: '',
+        styleId: finalStyle,
+        start: 0,
+        seconds: 30,
+        emoji: '🎙️',
+      });
+      console.log(`🔉 voice-sticker sent: style=${finalStyle} cover=${assets ? 'song' : 'card'}`);
+    } catch (e) {
+      console.warn('🎙️ voice-sticker fail:', String(e?.message || e).slice(0, 140));
+      await askText(sock, jid, '😕 לא הצלחתי לבנות את הסטיקר מההקלטה — נסו שוב.');
+    } finally {
+      for (const f of mediaFiles(pend)) { try { fs.unlinkSync(f); } catch {} }
+      try { assets?.cleanup(); } catch {}
+    }
+    return true;
+  }
+
+  // עיצוב בלבד — שומרים אותו ומבקשים שיר
+  if (!isSkip && picked && !rest) {
+    pend.styleId = picked;
+    pend.at = Date.now();
+    console.log(`🎨 media: design=${picked} → asking song`);
+    await askText(sock, jid, SONG_ASK_TEXT);
+    return true;
+  }
+
+  // "בלי", או עיצוב שנבחר ועכשיו ממתינים לשיר
+  if (isSkip || (!rest && pend.styleId)) {
+    takePending(key);
+    try {
+      const c = coverFor(pend);
+      const png = await renderStyle(styleId || 'plain', c);
+      await sock.sendMessage(jid, { sticker: await webpSticker(png) }).catch(() => {});
+      console.log(`🖼️ media: static sticker style=${styleId || 'plain'}`);
+    } finally {
+      for (const f of mediaFiles(pend)) { try { fs.unlinkSync(f); } catch {} }
+    }
+    return true;
+  }
+
+  if (!rest) return false;
+  const { query, seg } = splitQuerySegment(rest);
+  if (!query || query.length < 2) return false;
+  const range = normSegment(seg ? { ...seg } : {});
+  const finalStyle = styleId || 'plain';
+  console.log(`🎵 media-song: style=${finalStyle} query="${query.slice(0, 40)}" ${range.start}-${range.start + range.seconds}s`);
+
+  takePending(key);
+  let assets = null;
+  try {
+    assets = await fetchSongAssets(query);
+    const [artist, ...more] = String(assets.title || '').split(' - ');
+    const title = more.length ? more.join(' - ') : query;
+    const artistName = more.length ? artist : '';
+    const c = coverFor(pend);
+    await sendSoundSticker(sock, jid, {
+      coverPath: c.coverPath,
+      audioPath: assets.audioPath,
+      title: c.title,
+      artist: c.artist,
+      styleId: finalStyle,
+      start: range.start,
+      seconds: range.seconds,
+      emoji: '🎵',
+    });
+    try { noteRequest({ title, artist: artistName, coverUrl: assets.coverUrl }); } catch {}
+    console.log(`🔉 media-song sent: style=${finalStyle} ← ${title.slice(0, 40)}`);
+  } catch (e) {
+    console.warn('🎵 media-song fail:', String(e?.message || e).slice(0, 140));
+    await askText(sock, jid, `😕 לא מצאתי את "${query.slice(0, 40)}" — נסו שם שיר + זמר.`);
+  } finally {
+    for (const f of mediaFiles(pend)) { try { fs.unlinkSync(f); } catch {} }
+    try { assets?.cleanup(); } catch {}
+  }
+  return true;
+}
+
+/** בחירת עיצוב ל"הסטיקר שלי" — ואז שיר, או ישר עם שיר באותה הודעה. */
+async function tryMyStickerChoice(sock, jid, sender, text, msg) {
+  const key = styleKey(jid, sender);
+  const pend = myStickerPending.get(key);
+  if (!pend || Date.now() - pend.at > MY_STICKER_TTL) {
+    if (pend) { try { fs.unlinkSync(pend.avatarPath); } catch {} myStickerPending.delete(key); }
+    return false;
+  }
+  const { styleId, rest } = parseDesignAndSong(text);
+  if (!styleId) return false;
+  myStickerPending.delete(key);
+  dropStickerSong(key);
+  keepPending(key, {
+    mode: 'mine', avatarPath: pend.avatarPath, name: pend.name, styleId, at: Date.now(),
+  });
+  console.log(`🎧 mine: design=${styleId}${rest ? ` song="${rest.slice(0, 40)}"` : ' → asking song'}`);
+  if (rest && rest.length >= 2) {
+    await finishStickerSong(sock, jid, sender, msg, rest);
+    return true;
+  }
+  await askText(sock, jid, SONG_ASK_TEXT);
+  return true;
+}
+
+async function handleSongClipRequest(sock, msg) {
+  if (!msg || msg.key?.fromMe) return;
+  const jid = msg.key.remoteJid;
+  if (msg.message?.reactionMessage || msg.message?.protocolMessage) return;
+  const sender = msg.key.participant || jid;
+  const raw = String(getTextMessage(msg) || '').replace(/[\u200e\u200f\u200b\u200c\u200d\ufeff]/g, '').trim();
+  // בחר עיצוב לסטיקר האישי, ואז בקשת שיר (1/2/3/4 + קטע)
+  // 🖼️ תמונה או סטיקר שנשלחו לקבוצה — מציעים עיצוב ושיר
+  if (msg.message?.audioMessage) {
+    await onIncomingAudio(sock, jid, sender, msg);
+    return;
+  }
+
+  if (msg.message?.stickerMessage || msg.message?.imageMessage) {
+    await onIncomingMedia(sock, jid, sender, msg);
+    return;
+  }
+
+  // ממתינים לשיר עבור סטיקר (או עבור "הסטיקר שלי")
+  if (stickerSongPending.has(styleKey(jid, sender))) {
+    if (await finishStickerSong(sock, jid, sender, msg, raw)) return;
+    if (!raw) return;
+    return;
+  }
+
+  if (await tryMyStickerChoice(sock, jid, sender, raw, msg)) return;
+  if (await trySongStyleChoice(sock, jid, sender, raw, msg)) return;
+
+  // 🎯 משחק פעיל — כל הודעה נחשבת ניחוש, וניחוש לא נכון לא מקבל תגובה (בלי רעש)
+  if (songGuess.has(jid)) {
+    if (await tryGuessAnswer(sock, jid, sender, raw, msg)) return;
+    return;
+  }
+
+  // 🧠 זיהוי כוונה מהטקסט החופשי — בלי פקודות
+  const intent = detectIntent(raw);
+  if (intent !== 'song') {
+    try {
+      if (intent === 'help' || intent === 'styles') await sendSongMenu(sock, jid);
+      else if (intent === 'weekly') await sendWeeklyTop(sock, jid);
+      else if (intent === 'mine') await sendMySticker(sock, jid, sender, msg);
+      else if (intent === 'guess') await startGuess(sock, jid);
+      else if (intent === 'surprise') {
+        await sock.sendMessage(jid, { react: { text: '🎲', key: msg.key } }).catch(() => {});
+        await offerSongStyles(sock, jid, sender, pickSeed(), msg);
+      }
+    } catch (e) {
+      console.warn('🎵 intent fail:', String(e?.message || e).slice(0, 140));
+      await sock.sendMessage(jid, { text: '😕 לא הצלחתי להשלים את זה — נסו שוב בעוד רגע.' }).catch(() => {});
+    }
+    return;
+  }
+
+  let text = raw
+    .replace(/^[!/]\s*/, '')
+    .replace(/^(?:סטיקר(?:\s*קולי)?|מדבקה|sound\s*sticker|שיר|שירים|מוזיקה|song|music|נגן|תשלח(?:\s*לי)?|תביא(?:\s*לי)?|תמצא(?:\s*לי)?)\s*[:\-]?\s*/i, '')
+    .trim();
+  if (!text) return;
+  // 🎵 בקבוצת הסטיקרים כל מילה נחשבת בקשת שיר — בלי סינון ברכות ובלי מינימום תווים.
+  // מספר בודד מדולג כשאין בחירה פתוחה, כדי שמספרי תפריט לא יהפכו לחיפוש שיר.
+  const stickerGroup = !!SONG_CLIP_JID && jid === SONG_CLIP_JID;
+  if (stickerGroup) {
+    if (/^\d{1,2}$/.test(text) && !songStylePending.has(styleKey(jid, sender))) return;
+  } else if (text.length < 2 || SONG_CLIP_NOISE.test(text)) return;
+  console.log(`🎵 בקשת שיר: "${text.slice(0, 60)}"`);
+  try {
+    await offerSongStyles(sock, jid, sender, text, msg);
+  } catch (e) {
+    console.warn('🎵 styles fail:', String(e?.message || e).slice(0, 140));
+    await sock.sendMessage(jid, { text: `😕 לא מצאתי את "${text.slice(0, 40)}" — נסו שם שיר + זמר.` }).catch(() => {});
+  }
+}
+
 const seenMsgIds = new Set(); // מזהי הודעות שכבר טופלו (מניעת עיבוד כפול)
 async function start() {
   // סגירת חיבור ישן לפני פתיחת חדש — מונע מלחמת חיבורים כפולים
@@ -2124,15 +3022,20 @@ async function start() {
     // 🔒 שליחה לקבוצות רק לקבוצות שהוגדרו במפורש (SEND_GROUPS). פרטי/סטטוס/ערוצים — חופשי
     // 🔇 פרטי: הבוט לא כותב שום הודעה בצ'אט פרטי (קבוצות/סטטוס/ערוצים — כרגיל)
     if (/@(s\.whatsapp\.net|lid)$/.test(String(args[0] || ''))) {
-      console.log(`🔇 חסום (פרטי): ${String(args[0]).split('@')[0].slice(-4)}`);
-      return Promise.resolve(undefined);
+      // 👑 לבעלים מותר לקבל תשובות בפרטי (לניהול ספריית הסטיקרים וכו')
+      const _dmTo = String(args[0]);
+      const _dmOwner = _dmTo.split('@')[0].replace(/\D/g, '') === OWNER_DIGITS || resolveOwnPhone(_dmTo) === OWNER_DIGITS;
+      if (!_dmOwner) {
+        console.log(`🔇 חסום (פרטי): ${_dmTo.split('@')[0].slice(-4)}`);
+        return Promise.resolve(undefined);
+      }
     }
     // 📺 קבוצת שורטים: רק וידאו (בלי שום טקסט)
     if (isShortsGroup(String(args[0] || ''))) {
       if (!args[1]?.video) { console.log('📺 חסום (קבוצת שורטים): לא וידאו'); return Promise.resolve(undefined); }
       return rawSend(...args);
     }
-    if (String(args[0] || '').endsWith('@g.us') && !config.SEND_GROUPS.includes(String(args[0])) && !isDealTarget(String(args[0])) && !isPublishGroup(String(args[0]))) {
+    if (String(args[0] || '').endsWith('@g.us') && !config.SEND_GROUPS.includes(String(args[0])) && !config.ALLOWED_GROUPS.includes(String(args[0])) && !isDealTarget(String(args[0])) && !isPublishGroup(String(args[0]))) {
       console.log(`🔒 חסום: שליחה לקבוצה לא מוגדרת ${args[0]}`);
       return Promise.resolve(undefined);
     }
@@ -2174,8 +3077,10 @@ async function start() {
           !!(lidPhoneCache.get(toJid) && proPhones.has(lidPhoneCache.get(toJid)));
       }
       const isJobsGroup = !!(config.JOBS_GROUP && toJid === config.JOBS_GROUP);
-      const header = (skipAd || isJobsGroup) ? '' : proHeader();
-      const footer = isJobsGroup ? '' : donateFooter();
+      // 🎵 קבוצת הקליפים: כיתוב נקי, בלי כותרות פרסומיות
+      const isClipGroup = !!SONG_CLIP_JID && toJid === SONG_CLIP_JID;
+      const header = (skipAd || isJobsGroup || isClipGroup) ? '' : proHeader();
+      const footer = (isJobsGroup || isClipGroup) ? '' : donateFooter();
       const content = args[1];
       if (content && typeof content === 'object' && !content.poll && !isPublishContent(content)) {
         if (typeof content.text === 'string') {
@@ -2252,11 +3157,51 @@ async function start() {
   if (!schedulerOn) {
     schedulerOn = true;
     setInterval(schedulerTick, 60000);
+    setInterval(() => fireDueReminders(activeSock).catch(() => {}), 20000).unref?.();
     startAssistantJobs(() => activeSock);
     setInterval(() => { try { schedulerOps(activeSock); } catch (e) { console.warn('ops:', String(e?.message || e).slice(0, 100)); } }, 3000);
   }
 
+  // 🎵 הגדרת קבוצת קליפי השירים (מפוענח אחרי שהחיבור נפתח)
+  const setupSongClipGroup = async () => {
+    if (!(SONG_CLIP_INVITE || SONG_CLIP_JID)) return;
+    try {
+      let jid = SONG_CLIP_JID;
+      if (!jid && SONG_CLIP_INVITE) {
+        const info = await sock.groupGetInviteInfo(SONG_CLIP_INVITE).catch((e) => {
+          console.warn('🎵 groupGetInviteInfo fail:', String(e?.message || '').slice(0, 120));
+          return null;
+        });
+        if (info?.id) {
+          jid = info.id;
+          console.log(`🎵 קישור ההזמנה פוענח: ${info.subject || ''} → ${jid}`);
+        }
+      }
+      if (!jid) return;
+      // החברות נבדקת מול רשימת הקבוצות של הבוט (המשתתפים מופיעים כ-@lid ולא כמספר טלפון)
+      const joined0 = await sock.groupFetchAllParticipating().catch(() => ({}));
+      const isMember = (m, list) => !!list?.[jid] || !!m?.participants?.some((p) => !!p?.id);
+      let meta = await sock.groupMetadata(jid).catch(() => null);
+      if (!isMember(meta, joined0) && SONG_CLIP_INVITE) {
+        const joined = await sock.groupAcceptInvite(SONG_CLIP_INVITE).catch((e) => {
+          console.warn('🎵 הצטרפות לקבוצת הקליפים נכשלה:', String(e?.message || '').slice(0, 120));
+          return null;
+        });
+        if (joined) console.log(`🎵 הצטרפתי לקבוצת הקליפים: ${joined}`);
+        meta = await sock.groupMetadata(jid).catch(() => null);
+      }
+      const inGroup = isMember(meta);
+      console.log(`🎵 קבוצה "${meta?.subject || '?'}" — ${meta?.participants?.length || 0} חברים, הבוט ${inGroup ? 'בפנים ✅' : 'לא בפנים ❌'}`);
+      SONG_CLIP_JID = jid;
+      if (!config.ALLOWED_GROUPS.includes(jid)) config.ALLOWED_GROUPS.push(jid);
+      if (!config.SEND_GROUPS.includes(jid)) config.SEND_GROUPS.push(jid);
+      console.log(`🎵 קבוצת קליפי שירים מוכנה: ${jid}`);
+    } catch (e) {
+      console.warn('🎵 song group setup:', String(e?.message || '').slice(0, 100));
+    }
+  }
   sock.ev.on('creds.update', saveCreds);
+
 
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
@@ -2288,6 +3233,7 @@ async function start() {
       startTgBridge(() => activeSock);
       setTimeout(() => syncChatGroups(sock), 8000);
       setTimeout(() => syncArchiveGroups(sock), 10000);
+      setTimeout(() => setupSongClipGroup().catch(() => {}), 3000);
       try { clearInterval(globalThis.__gateTimer); } catch {}
       globalThis.__gateTimer = setInterval(() => gateSync(sock, lidPnMap), 15 * 60 * 1000);
       clearTimeout(pairRetryTimer);
@@ -2792,7 +3738,7 @@ async function handleChatMessage(sock, botJid, msg) {
             if (hasAudio && autoTr && !muted) {
               const sender = msg.key.participant || remoteJid;
               try {
-                await sendTyping(sock, remoteJid, 1200);
+                await sendTyping(sock, remoteJid, 250);
                 const buf = await downloadMediaMessage(msg, 'buffer', {});
                 if (!buf || buf.length < 500) throw new Error('audio-empty');
                 const t = await transcribeAudio(buf, 'voice.ogg');
@@ -2813,7 +3759,7 @@ async function handleChatMessage(sock, botJid, msg) {
             // 🎙️ הקלטה ארוכה בקבוצת עוזר: תמלול + סיכום קצר
             const sender = msg.key.participant || remoteJid;
             try {
-              await sendTyping(sock, remoteJid, 1200);
+              await sendTyping(sock, remoteJid, 250);
               const buf = await downloadMediaMessage(msg, 'buffer', {});
               if (!buf || buf.length < 500) throw new Error('audio-empty');
               const t = await transcribeAudio(buf, 'voice.ogg');
@@ -2827,7 +3773,7 @@ async function handleChatMessage(sock, botJid, msg) {
           } else if (hasAudio && autoTr && !muted) {
             const sender = msg.key.participant || remoteJid;
             try {
-              await sendTyping(sock, remoteJid, 1200);
+              await sendTyping(sock, remoteJid, 250);
               const buf = await downloadMediaMessage(msg, 'buffer', {});
               if (!buf || buf.length < 500) throw new Error('audio-empty');
               const t = await transcribeAudio(buf, 'voice.ogg');
@@ -2894,8 +3840,14 @@ async function handleChatMessage(sock, botJid, msg) {
               saveStore();
             }
           }
+          // 🎨 בחירת עיצוב לפי שם ("מסגרת זהב") — רק למי שממתין לבחירה
+          if (!isPlainNum && tRaw && songStylePending.has(styleKey(remoteJid, sender))) {
+            if (await trySongStyleChoice(sock, remoteJid, sender, tRaw, msg)) return;
+          }
           if (isPlainNum) {
             const nNum = +tRaw;
+            // 🎨 בחירת עיצוב לסטיקר השיר — רק מי שביקש, רק מספר מהתצוגה
+            if (await trySongStyleChoice(sock, remoteJid, sender, tRaw, msg)) return;
             // 🎬 בחירת סרטון להורדה — רק מי שביקש, רק מספר מהרשימה
             {
               const selKey = movieDlKey(remoteJid, sender);
@@ -3002,12 +3954,11 @@ async function handleChatMessage(sock, botJid, msg) {
                   saveStore();
                   console.log(`🛡️ ${icon} ${remoteJid} ${modDigits}: ${delText} (אזהרה ${n}/3)`);
                   if (n >= 3) {
-                    const res = await kickParticipant(sock, remoteJid, modSender);
-                    if (res.ok) { clearWarns(gdMod, modSender); saveStore(); }
+                    // 🔇 לא מקצים — משתיקים עד שהבעלים/מנהל יחליט (!שחרר / !קיק)
+                    muteUser(gdMod, modSender);
+                    saveStore();
                     await sock.sendMessage(remoteJid, {
-                      text: res.ok
-                        ? `${icon} ${delText} + ${who} הורחק לאחר 3 אזהרות. 🦵`
-                        : `${icon} ${delText} (אזהרה 3/3) — ההרחקה נכשלה (${(await isBotAdmin(sock, remoteJid)) ? (res.error || 'שגיאה') : 'הבוט חייב להיות מנהל בקבוצה'}). (${who})`,
+                      text: `${icon} ${delText}\n🔇 ${who} הושתק אחרי 3 אזהרות — הודעותיו יימחקו עד שהבעלים יחליט מה לעשות איתו.\nלשחרור: ${prefix}שחרר · להרחקה: ${prefix}קיק`,
                       mentions: [modSender],
                     });
                   } else {
@@ -3104,6 +4055,11 @@ async function handleChatMessage(sock, botJid, msg) {
           text = gate.text;
           assistantAddressed = true;
           if (gate.auto === 'download') ack(sock, msg, '👀');
+        } else if (isGroup && !mentioned && !hasImage && !isReplyToBot(msg) && CALLS_BOT_LEAD.test(text)) {
+          // 🙋 פונים לבוט בשם ("בוט מה קורה", "מולטי, תכין...") — עונים גם בלי קידומת
+          text = stripBotName(text) || 'שלום';
+          assistantAddressed = true;
+          console.log(`🙋 פנייה בשם הבוט ב-${remoteJid}: "${text.slice(0, 40)}"`);
         } else if (isGroup && !mentioned && !hasImage && !isReplyToBot(msg)) {
           // חריג: הבעלים מהחשבון עצמו כותב "אמור ..." בקבוצת הניסוי — עובר גם בלי !
           if (msg.key.fromMe && remoteJid === TEST_GROUP_JID && /^אמור[\s-]+/i.test(text)) {
@@ -3260,7 +4216,7 @@ async function handleChatMessage(sock, botJid, msg) {
             const lm = lastMedia.get(remoteJid);
             if (lm?.kind === 'image' && lm.buffer && Date.now() - (lm.at || 0) < 30 * 60000) {
               try {
-                await sendTyping(sock, remoteJid, 1200);
+                await sendTyping(sock, remoteJid, 250);
                 const ans = await describeImage(lm.buffer, text);
                 const reply = `👁️ ${ans}`;
                 pushHistory(remoteJid, 'user', text, msg.pushName || '');
@@ -3282,7 +4238,7 @@ async function handleChatMessage(sock, botJid, msg) {
         {
           const _sndU = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
           if (!skipAI && !(await checkFreeQuota(sock, remoteJid, _sndU, msg.key.fromMe, isGroup))) return;
-          const hist = [...(chatHistory.get(remoteJid) || [])].slice(-12)
+          const hist = [...(chatHistory.get(remoteJid) || [])].slice(-6)
             .map((h) => `${h.role === 'user' ? (h.sender || msg.pushName || 'משתמש') : 'בוט'}: ${h.content}`.slice(0, 220));
           if (!hist.length) {
             try {
@@ -3290,7 +4246,9 @@ async function handleChatMessage(sock, botJid, msg) {
             } catch {}
           }
           const _fwU = (text.split(/\s+/)[0] || '').toLowerCase().replace(/^[:\-]+|[:\-]+$/g, '');
-          const under = (skipAI || imgEditFollow)
+          // ⚡ הודעת שיחה רגילה לא צריכה סבב AI נוסף של ניתוב — רק טקסטים שנראים כמו בקשה
+          const looksLikeCommand = /(תמונה|צייר|ציור|שיר|מוזיקה|נגן|סרט|וידאו|קליפ|הורד|זכור|שכח|תזכיר|תזכורת|חפש|גוגל|טבלה|סקר|תסכם|סכם|התראה|תרגם|שבת|מזג|חדשות|שער|מטבע|דולר|ביטקוין|מניה|אתר|מדריך|עזרה|תמלל|דבר|קול|רקע|פרופיל|קנה|עבודה|עבודות)/.test(text);
+          const under = (skipAI || imgEditFollow || !looksLikeCommand)
             ? { type: 'cmd', text }
             : await aiUnderstand(text, {
               history: hist,
@@ -3371,22 +4329,7 @@ async function handleChatMessage(sock, botJid, msg) {
                 // ברירת מחדל כללית
                 return R(['👍', '🔥', '❤️', '😊', '💯', '👏', '🙌', '✨']);
               };
-              let em = '';
-              try {
-                const q = `בחר אימוג'י אחד בלבד שמגיב הכי טוב להודעה הבאה. התחשב בהקשר, ברגש ובתוכן. החזר JSON בלבד: {"emoji":"🔥"}. השתמש באימוג'ים מגוונים ומתאימים. הודעה: "${text.slice(0, 200)}"`;
-                const ans = await Promise.race([
-                  chatAI(q, []).then((r) => (r && r.text) || '').catch(() => ''),
-                  new Promise((res) => setTimeout(() => res(''), 6000)),
-                ]);
-                const m = String(ans || '').match(/\{[\s\S]*?\}/);
-                if (m) {
-                  const j = JSON.parse(m[0]);
-                  if (j && typeof j.emoji === 'string') {
-                    const e = j.emoji.trim();
-                    if (e && !/\s/.test(e) && [...e].length <= 4) em = e;
-                  }
-                }
-              } catch {}
+              let em = fallbackReact(); // בלי קריאת AI לכל הודעה — חוסך ממכסת הטוקנים
               if (!em) em = fallbackReact();
               if (em) {
                 reactAt.set(remoteJid, Date.now());
@@ -4064,17 +5007,31 @@ async function handleChatMessage(sock, botJid, msg) {
             const q = (m[2] || '').trim();
             if (!q) {
               await sock.sendMessage(remoteJid, { text:
-                `🎵 *חיפוש שירים — איך משתמשים?*\n\n` +
-                `כתוב: ${prefix}שיר ואחריו שם השיר + הזמר.\n` +
-                `הבוט מחפש ביוטיוב ומחזיר קישורים + תמונה (חוקי בלבד, לא הורדה).\n\n` +
-                `📌 *דוגמאות:*\n` +
-                `• ${prefix}שיר עומר אדם שלום לך\n` +
-                `• ${prefix}שיר Imagine Dragons Believer\n` +
-                `• ${prefix}מוזיקה אייל גולן` });
+                '🎵 איזה שיר לחפש?' });
               return;
             }
             const songSender = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
             await offerSongDownloads(sock, remoteJid, songSender, q, moreMode ? 5 : 0);
+            return;
+          }
+        }
+
+        // --- 🔉 סטיקר קולי של שיר: מוצגים שלושה עיצובים, והמשתמש בוחר ---
+        {
+          const m = text.match(/^(סטיקר[-\s]?קולי|סטיקר|מדבקה|sound\s*sticker)\s*[:\-]?\s*([\s\S]*)$/is);
+          if (m) {
+            const q = (m[2] || '').trim();
+            if (!q) {
+              await sock.sendMessage(remoteJid, { text: '🔉 איזה שיר? כתוב למשל: ' + prefix + 'סטיקר עומר אדם מלכת הדור' });
+              return;
+            }
+            const sndr = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
+            try {
+              await offerSongStyles(sock, remoteJid, sndr, q, msg);
+            } catch (e) {
+              console.warn('🎵 styles fail:', String(e?.message || e).slice(0, 140));
+              await sock.sendMessage(remoteJid, { text: `😕 לא מצאתי את "${q.slice(0, 40)}" — נסו שם שיר + זמר.` }).catch(() => {});
+            }
             return;
           }
         }
@@ -4098,16 +5055,10 @@ async function handleChatMessage(sock, botJid, msg) {
             const q = (m[2] || '').trim();
             if (!q) {
               await sock.sendMessage(remoteJid, { text:
-                `🎬 *חיפוש סרטונים — איך משתמשים?*\n\n` +
-                `כתוב: ${prefix}וידאו ואחריו הנושא שמעניין אותך.\n` +
-                `הבוט מחזיר 3 סרטונים מיוטיוב עם קישורים.\n\n` +
-                `📌 *דוגמאות:*\n` +
-                `• ${prefix}וידאו איך מכינים חומוס\n` +
-                `• ${prefix}סרטון שערים של מסי\n` +
-                `• ${prefix}וידאו מדיטציה להרגעה` });
+                '🎬 מה לחפש?' });
               return;
             }
-            await sendTyping(sock, remoteJid, 1200);
+            await sendTyping(sock, remoteJid, 250);
             const results = await searchYouTube(q, moreMode ? 6 : 3);
             const list = moreMode ? results.slice(3) : results;
             if (moreMode && !list.length) {
@@ -4241,7 +5192,7 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: '📔 אין מספיק שיחות היום לסיכום (נדרשות 5 הודעות).' });
               return;
             }
-            await sendTyping(sock, remoteJid, 1200);
+            await sendTyping(sock, remoteJid, 250);
             const gd = gdata(remoteJid);
             const transcript = logs.slice(-70).map((l) => `${(gd.names[l.sender] || l.name || 'חבר').split(' ')[0]}: ${l.text}`).join('\n').slice(0, 4000);
             try {
@@ -4381,7 +5332,11 @@ async function handleChatMessage(sock, botJid, msg) {
           };
           const needAdmin = async () => {
             // 👑 הבעלים מנהל את הקבוצה דרך הבוט גם כשהוא עצמו לא מנהל בה
-            if (isOwnerMsg(msg, remoteJid)) return true;
+            const ownerNow =
+              isOwnerMsg(msg, remoteJid) ||
+              [msg.key?.participant, msg.key?.participantAlt, msg.key?.participantPn, msg.key?.senderPn]
+                .some((c) => c && resolveOwnPhone(c) === OWNER_DIGITS);
+            if (ownerNow) return true;
             try {
               if (await isSenderAdmin(sock, remoteJid, sender)) return true;
             } catch {}
@@ -4549,7 +5504,7 @@ async function handleChatMessage(sock, botJid, msg) {
                 saveStore();
               }
               const works = hasCurse(`בדיקה ${w} בדיקה`, gd.curseExtra);
-              await sock.sendMessage(remoteJid, { text: `🤬 "${w}" נוספה לרשימה האסורה ${works ? '✅ (נבדק)' : '⚠️ (לא זוהתה)'}` });
+              await sock.sendMessage(remoteJid, { text: `🤬 "${w}" נוספה לרשימה האסורה ${works ? '✅ (נבדק — המילה תסונן)' : '⚠️ (לא זוהתה בבדיקה — נסה מילה אחרת)'}` });
               return;
             }
           }
@@ -4575,10 +5530,26 @@ async function handleChatMessage(sock, botJid, msg) {
             const extra = (gd.curseExtra || []).map((x) => cleanCurseWord(x)).filter(Boolean);
             await sock.sendMessage(remoteJid, {
               text: extra.length
-                ? `🤬 *מילים אסורות נוספות:*\n• ${extra.join('\n• ')}\n\n(יש גם רשימת בסיס מובנית)`
-                : `🤬 אין מילים נוספות — פעיל סינון בסיס מובנה.\nהוספה: ${prefix}מילה-אסורה <מילה> (מנהלים)`,
+                ? `🤬 *מילים אסורות:*\n• ${extra.join('\n• ')}\n\n📊 ${extra.length} מילים + רשימת בסיס מובנית.\nסינון: *${gd.toggles.anticurse ? 'פעיל ✅' : 'כבוי ⚠️'}*\nלבדיקה: ${prefix}בדוק-מילה <מילה>`
+                : `🤬 אין מילים נוספות — פעיל סינון בסיס מובנה (${gd.toggles.anticurse ? 'פעיל ✅' : 'כבוי ⚠️'}).\nהוספה: ${prefix}מילה-אסורה <מילה> (מנהלים)`,
             });
             return;
+          }
+          {
+            const m = text.match(/^(בדוק-מילה|בדיקת-מילה)(?=\s|:|-|$)\s*[:\-]?\s*(.*)$/is);
+            if (m) {
+              const w = cleanCurseWord(m[2] || '');
+              if (!w) {
+                await sock.sendMessage(remoteJid, { text: `🔍 כתוב: ${prefix}בדוק-מילה <מילה>` });
+                return;
+              }
+              const gd = gdata(remoteJid);
+              const hit = hasCurse(`בדיקה ${w} בדיקה`, gd.curseExtra);
+              await sock.sendMessage(remoteJid, {
+                text: `🔍 "${w}" — ${hit ? 'תסונן ✅' : 'לא תסונן ❌'}\nסינון קללות בקבוצה: *${gd.toggles.anticurse ? 'פעיל ✅' : 'כבוי ⚠️'}*${hit ? '' : `\nלהוספה: ${prefix}מילה-אסורה ${w}`}`,
+              });
+              return;
+            }
           }
 
           // 🌊 ספאם-קשוח on/off
@@ -4718,11 +5689,10 @@ async function handleChatMessage(sock, botJid, msg) {
               const n = addWarn(gd, target);
               saveStore();
               if (n >= 3) {
-                clearWarns(gd, target);
+                muteUser(gd, target);
                 saveStore();
-                const res = await kickParticipant(sock, remoteJid, target);
                 await sock.sendMessage(remoteJid, {
-                  text: res.ok ? `🦵 @${String(target).split('@')[0]} הורחק לאחר 3 אזהרות.` : `⚠️ @${String(target).split('@')[0]} הגיע ל-3 אזהרות — ההרחקה נכשלה (${res.error || 'ודא שהבוט מנהל'}).`,
+                  text: `⚠️ @${String(target).split('@')[0]} הגיע ל-3 אזהרות — 🔇 הושתק (הודעותיו יימחקו).\nלשחרור: ${prefix}שחרר · להרחקה: ${prefix}קיק`,
                   mentions: [target],
                 });
               } else {
@@ -4758,10 +5728,17 @@ async function handleChatMessage(sock, botJid, msg) {
                 await sock.sendMessage(remoteJid, { text: `⚠️ כתוב בתגובה או עם תיוג:\n${prefix}נקה-אזהרות @משתמש` });
                 return;
               }
-              const target = await resolveCanonical(sock, remoteJid, raw);
-              clearWarnsAll(gdata(remoteJid), target, raw);
+              const target = await resolveCanonical(sock, remoteJid, raw) || raw;
+              const gd = gdata(remoteJid);
+              const cleared = clearWarnsMatching(gd, target, raw);
+              clearWarnsAll(gd, target, raw);
+              const wasMuted = isMuted(gd, target) || isMuted(gd, raw);
+              if (wasMuted) { unmuteUser(gd, target); unmuteUser(gd, raw); }
               saveStore();
-              await sock.sendMessage(remoteJid, { text: `⚠️ האזהרות של @${String(target).split('@')[0]} אופסו ✅`, mentions: [target] });
+              await sock.sendMessage(remoteJid, {
+                text: `⚠️ אזהרות של @${String(target).split('@')[0]} אופסו ✅${cleared ? ` (${cleared} רשומות)` : ''}${wasMuted ? '\n🔊 וההשתקה הוסרה — הוא יכול לכתוב שוב.' : ''}`,
+                mentions: [target],
+              });
               return;
             }
           }
@@ -4788,8 +5765,10 @@ async function handleChatMessage(sock, botJid, msg) {
                 await sock.sendMessage(remoteJid, { text: `🔇 @${String(target).split('@')[0]} הושתק (הודעותיו יימחקו) ✅`, mentions: [target] });
               } else {
                 unmuteUser(gd, target);
+                clearWarnsMatching(gd, target);
+                clearWarnsAll(gd, target);
                 saveStore();
-                await sock.sendMessage(remoteJid, { text: `🔊 @${String(target).split('@')[0]} שוחרר ✅`, mentions: [target] });
+                await sock.sendMessage(remoteJid, { text: `🔊 @${String(target).split('@')[0]} שוחרר והאזהרות שלו אופסו ✅`, mentions: [target] });
               }
               return;
             }
@@ -5018,7 +5997,7 @@ async function handleChatMessage(sock, botJid, msg) {
               return;
             }
             ack(sock, msg, '⏳');
-            await sendTyping(sock, remoteJid, 1500);
+            await sendTyping(sock, remoteJid, 250);
             try {
               await sock.sendMessage(remoteJid, { text: await searchWeb(qq) });
               ack(sock, msg, '✅');
@@ -5029,17 +6008,273 @@ async function handleChatMessage(sock, botJid, msg) {
           }
         }
 
+        // --- ⏰ תזכורות ---
+        {
+          const m = text.match(/^(תזכורת|תזכיר)\s*([\s\S]*)$/i);
+          if (m) {
+            const arg = (m[2] || '').trim();
+            const usage = '⏰ מתי להזכיר, ומה? למשל: "עוד דקה לאכול".';
+            const by = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
+            const who = String(msg.pushName || '').slice(0, 40);
+            const saveReminder = async (r) => {
+              const saved = addReminder(remoteJid, { ...r, by, name: who });
+              await sock.sendMessage(remoteJid, {
+                text: `✅ *תזכורת — ${fmtReminderTime(saved)}*\n📝 ${saved.text}\n\nלביטול: "מחק תזכורת 1".`,
+              });
+            };
+            if (!arg) {
+              await sock.sendMessage(remoteJid, { text: usage });
+              return;
+            }
+            let rem = parseReminderInput(arg);
+            if (rem && rem.needsText) {
+              await sock.sendMessage(remoteJid, { text: '⏰ מתי? לא הבנתי מה להזכיר. תגיד לי למשל: "עוד דקה לאכול".' });
+              return;
+            }
+            if (rem && rem.past) {
+              await sock.sendMessage(remoteJid, { text: `⏰ הזמן הזה כבר עבר. תגיד לי זמן עתידי, למשל: "מחר ב-9 ${rem.text}".` });
+              return;
+            }
+            // הבוט מבין לבד: אם המפענח המקומי לא תפס — שואלים את ה-AI ומריצים בשקט
+            const looksLikeTime = /(?:דק|שע|יום|מחר|שבוע|חודש|רבע|חצי|עוד|בשעה|\d{1,2}:\d{2}|\d+\s*ב)/.test(arg);
+            if (!rem && looksLikeTime) {
+              const guess = await aiReminderParse(arg);
+              if (guess && (guess.at || guess.daily)) rem = guess;
+              else if (guess && guess.error === 'no-text') {
+                await sock.sendMessage(remoteJid, { text: '⏰ מתי? לא הבנתי מה להזכיר. תגיד לי למשל: "עוד דקה לאכול".' });
+                return;
+              }
+            }
+            if (!rem || (!rem.at && !rem.daily && !rem.everyHour)) {
+              await sock.sendMessage(remoteJid, { text: `⏰ לא הבנתי מתי. ${usage}` });
+              return;
+            }
+            await saveReminder(rem);
+            return;
+          }
+        }
+        {
+          if (/^תזכורות(?:\s+(?:שלי|הכל))?$/i.test(text)) {
+            const list = listReminders(remoteJid);
+            if (!list.length) {
+              await sock.sendMessage(remoteJid, { text: '⏰ אין תזכורות פעילות כאן. תגיד לי למשל: "עוד דקה לאכול".' });
+              return;
+            }
+            const lines = list.map((r, i) => `${i + 1}. *${fmtReminderTime(r)}* — ${r.text}${r.name ? ` (${r.name})` : ''}`);
+            await sock.sendMessage(remoteJid, {
+              text: `⏰ *התזכורות כאן:*\n${lines.join('\n')}\n\n🗑️ למחיקה: "מחק תזכורת 1".`,
+            });
+            return;
+          }
+        }
+        {
+          const m = text.match(/^מחק-תזכורת\s*([\s\S]*)$/i);
+          if (m) {
+            const arg = (m[1] || '').trim();
+            if (!arg) {
+              await sock.sendMessage(remoteJid, { text: '🗑️ איזו תזכורת למחוק? תגיד לי מספר.' });
+              return;
+            }
+            const rm = removeReminder(remoteJid, arg);
+            if (rm === null) {
+              await sock.sendMessage(remoteJid, { text: '🗑️ אין תזכורת במספר הזה.' });
+              return;
+            }
+            await sock.sendMessage(remoteJid, {
+              text: rm === 'all' ? '🗑️ נמחקו כל התזכורות.' : `🗑️ נמחקה התזכורת: ${rm.text}`,
+            });
+            return;
+          }
+        }
+
+        // --- 🎨 תמונה (AI) ---
+        {
+          const m = text.match(/^(תמונה|תמונות|צייר|ציור|תצייר|image|draw)\s*[:\-]?\s*([\s\S]+)?$/is);
+          if (m) {
+            const q = (m[2] || '').trim();
+            if (!q) {
+              await sock.sendMessage(remoteJid, { text: '🎨 מה לצייר?' });
+              return;
+            }
+            ack(sock, msg, '⏳');
+            await sendTyping(sock, remoteJid, 250);
+            try {
+              const { buffer, provider } = await generateImage(q);
+              if (!buffer || !buffer.length) throw new Error('empty');
+              await sock.sendMessage(remoteJid, { image: buffer, caption: `🎨 ${q.slice(0, 200)}` });
+              ack(sock, msg, '✅');
+              console.log(`🎨 image sent (${provider})`);
+            } catch (e) {
+              console.warn('image fail:', String(e?.message || e).slice(0, 120));
+              ack(sock, msg, '❌');
+              await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי ליצור את התמונה כרגע, נסו שוב בעוד רגע.' });
+            }
+            return;
+          }
+        }
+
+        // --- 📊 סקר (poll) ---
+        {
+          const m = text.match(/^(סקר|poll)\s*([\s\S]+)$/i);
+          if (m) {
+            const parts = m[2].split('|').map((x) => x.trim()).filter(Boolean);
+            if (parts.length < 3) {
+              await sock.sendMessage(remoteJid, { text: '📊 סקר בנוי ככה: שאלה ואז אפשרויות מופרדות בקו.\nלמשל: סקר איפה נפגשים? | פארק | קניון | ים' });
+              return;
+            }
+            try {
+              await sock.sendMessage(remoteJid, {
+                poll: {
+                  name: parts[0].slice(0, 200),
+                  values: parts.slice(1, 13).map((v) => v.slice(0, 80)),
+                  selectableCount: 1,
+                },
+              });
+              ack(sock, msg, '✅');
+            } catch (e) {
+              console.warn('poll fail:', String(e?.message || e).slice(0, 100));
+              await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי ליצור את הסקר.' });
+            }
+            return;
+          }
+        }
+
+        // --- 🔊 הקראה בקול (TTS) ---
+        {
+          const m = text.match(/^(דבר|הקרא|קריין|tts|say)\s*[:\-]?\s*([\s\S]*)$/i);
+          if (m) {
+            const body = ((m[2] || '').trim() || quotedText).slice(0, 700);
+            if (!body) {
+              await sock.sendMessage(remoteJid, { text: '🔊 מה להקריא? כתוב: דבר שלום לכולם' });
+              return;
+            }
+            ack(sock, msg, '⏳');
+            try {
+              const p = new URL(`./tts-${Date.now()}.mp3`, import.meta.url).pathname;
+              const tts = new EdgeTTS({ voice: 'he-IL-HilaNeural', lang: 'he-IL', outputFormat: 'audio-24khz-48kbitrate-mono-mp3', timeout: 30000 });
+              await tts.ttsPromise(body, p);
+              const buf = fs.readFileSync(p);
+              try { fs.unlinkSync(p); } catch {}
+              if (buf?.length) {
+                await sock.sendMessage(remoteJid, { audio: buf, mimetype: 'audio/mpeg', ptt: false });
+                ack(sock, msg, '✅');
+              }
+            } catch (e) {
+              console.warn('tts fail:', String(e?.message || e).slice(0, 120));
+              ack(sock, msg, '❌');
+              await sock.sendMessage(remoteJid, { text: '😕 ההקראה נכשלה, נסו שוב.' });
+            }
+            return;
+          }
+        }
+
+        // --- 🌍 תרגום (בתגובה להודעה) ---
+        {
+          if (/^(תרגם|תרגמי|translate)(\s+ל?(?:אנגלית|עברית|ערבית|רוסית|ספרדית|צרפתית|גרמנית))?\s*$/i.test(text)) {
+            const src = (quotedText || '').trim();
+            if (!src) {
+              await sock.sendMessage(remoteJid, { text: '🌍 הגב (Reply) להודעה שאתה רוצה לתרגם וכתוב תרגם.' });
+              return;
+            }
+            const LANGS = { אנגלית: 'en', עברית: 'he', ערבית: 'ar', רוסית: 'ru', ספרדית: 'es', צרפתית: 'fr', גרמנית: 'de' };
+            const lm = text.match(/ל(אנגלית|עברית|ערבית|רוסית|ספרדית|צרפתית|גרמנית)/);
+            const auto = /[\u0590-\u05FF]/.test(src) ? 'en' : 'he';
+            const target = lm ? LANGS[lm[1]] : auto;
+            try {
+              await sendTyping(sock, remoteJid, 250);
+              await sock.sendMessage(remoteJid, { text: `🌍 ${await translateText(src, target)}` });
+            } catch (e) {
+              await sock.sendMessage(remoteJid, { text: '😕 התרגום נכשל, נסו שוב.' });
+            }
+            return;
+          }
+        }
+
+        // --- 🧠 מה אמרנו על... (חיפוש בהיסטוריית הקבוצה) ---
+        {
+          const m = text.match(/^(?:מה (?:אמרנו|נאמר|סיכמנו|החלטנו|היה)\s+(?:על|לגבי|בנושא)?|תמצא (?:בשיחה|בקבוצה)\s+(?:על|לגבי)?)\s*([\s\S]{2,80})$/i);
+          if (m) {
+            const q = m[1].trim().replace(/[?؟!.]/g, '');
+            const words = q.split(/\s+/).filter((w) => w.length >= 3);
+            const logs = recentChat(remoteJid, 200).filter((l) => {
+              if (!l.text) return false;
+              if (l.text.includes(q)) return true;
+              return words.some((w) => l.text.includes(w));
+            });
+            if (!logs.length) {
+              await sock.sendMessage(remoteJid, { text: `🔍 לא מצאתי אזכורים של "${q}" בשיחה האחרונה.` });
+              return;
+            }
+            ack(sock, msg, '⏳');
+            try {
+              const transcript = logs.slice(-40).map((l) => `${(l.name || 'חבר').split(' ')[0]}: ${String(l.text).slice(0, 220)}`).join('\n');
+              const { text: sum } = await chatAI(
+                `אלה הודעות מהקבוצה שקשורות ל-"${q}". סכם בעברית מה נאמר/הוחלט לגביו, עד 6 שורות, בלי הקדמות:\n\n${transcript.slice(0, 4000)}`,
+                [],
+                { system: 'אתה מסכם שיחות קבוצתיות בעברית. תמציתי ומדויק.', quality: 'fast', maxTokens: 500 },
+              );
+              await sock.sendMessage(remoteJid, { text: sum?.trim() ? `🔍 *${q}*\n${sum.trim()}` : `🔍 נמצאו ${logs.length} הודעות על "${q}" אבל לא הצלחתי לסכם.` });
+              ack(sock, msg, '✅');
+            } catch {
+              await sock.sendMessage(remoteJid, { text: `🔍 נמצאו ${logs.length} הודעות שקשורות ל-"${q}".` });
+            }
+            return;
+          }
+        }
+
+        // --- 📝 סיכום יומי ---
+        {
+          if (/^(סיכום-יום|סיכום היום|מה קרה היום)\s*$/i.test(text)) {
+            ack(sock, msg, '⏳');
+            try {
+              const out = await recapChat(remoteJid, { hours: 24, min: 3, title: '📝 *סיכום היום בקבוצה*' });
+              await sock.sendMessage(remoteJid, { text: out || '📝 היום עוד לא היה מספיק כדי לסכם — נסו שוב בערב.' });
+              ack(sock, msg, '✅');
+            } catch {
+              await sock.sendMessage(remoteJid, { text: '😕 הסיכום נכשל, נסו שוב.' });
+            }
+            return;
+          }
+        }
+
+        // --- 🎂 ימי הולדת ---
+        {
+          const m = text.match(/^(?:יומולדת|יום הולדת)\s*([\s\S]*)$/i);
+          if (m) {
+            const arg = (m[1] || '').trim();
+            const sender = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
+            if (!arg) {
+              const gd = gdata(remoteJid);
+              const list = Object.entries(gd.birthdays || {});
+              await sock.sendMessage(remoteJid, {
+                text: list.length
+                  ? `🎂 *ימי הולדת:*\n${list.map(([who, b]) => `• ${(gd.names || {})[who] || who.split('@')[0]}: ${b.d}.${b.m}`).join('\n')}`
+                  : '🎂 אין עדיין ימי הולדת. כתבו למשל: יומולדת 25.12',
+              });
+              return;
+            }
+            const dm = arg.match(/(\d{1,2})[./-](\d{1,2})/);
+            if (!dm) {
+              await sock.sendMessage(remoteJid, { text: '🎂 תאריך בפורמט יום.חודש — למשל: יומולדת 25.12' });
+              return;
+            }
+            setBirthday(remoteJid, sender, msg.pushName || '', `${dm[1]}.${dm[2]}`);
+            await sock.sendMessage(remoteJid, { text: `🎂 נרשם! ${msg.pushName || ''} — ${dm[1]}.${dm[2]}. אאחל לך כאן ביום הגדול 🎉` });
+            return;
+          }
+        }
+
         // --- 📊 טבלה (תמונה) ---
         {
           const tm = text.match(/^טבלה(?:\s+([\s\S]+))?$/);
           if (tm) {
             const reqTxt = (tm[1] || '').trim() || quotedText;
             if (!reqTxt) {
-              await sock.sendMessage(remoteJid, { text: `📊 כתבו מה לשים בטבלה, למשל:\n• ${prefix}טבלה השוואה בין iPhone ל-Samsung\n• מולטי, תארגן בטבלה מי מביא מה למסיבה` });
+              await sock.sendMessage(remoteJid, { text: '📊 מה לשים בטבלה?' });
               return;
             }
             ack(sock, msg, '⏳');
-            await sendTyping(sock, remoteJid, 1500);
+            await sendTyping(sock, remoteJid, 250);
             try {
               await sendTableReply(sock, remoteJid, reqTxt, [quotedText && `הודעה מצוטטת: ${quotedText}`, getThreadContext()].filter(Boolean).join('\n\n'));
               ack(sock, msg, '✅');
@@ -5058,20 +6293,14 @@ async function handleChatMessage(sock, botJid, msg) {
             const q = (m[2] || '').trim();
             if (!q) {
               await sock.sendMessage(remoteJid, { text:
-                `💬 *צ'אט חכם — איך משתמשים?*\n\n` +
-                `כתוב: ${prefix}שאל ואחריו כל שאלה — הבוט עונה בעברית עם AI.\n` +
-                `אפשר לשאול על כל נושא: הסברים, רעיונות, מתכונים, עזרה בלימודים ועוד.\n\n` +
-                `📌 *דוגמאות:*\n` +
-                `• ${prefix}שאל מה ההבדל בין חור שחור לחור תולעת?\n` +
-                `• ${prefix}שאל תן לי רעיון למתנה לאמא\n` +
-                `• ${prefix}שאל איך מכינים פנקייק?` });
+                'היי 🙂 מה תרצה לשאול?' });
               return;
             }
             {
               const _snd = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
               if (!(await checkFreeQuota(sock, remoteJid, _snd, msg.key.fromMe, isGroup))) return;
             }
-            await sendTyping(sock, remoteJid, 1200);
+            await sendTyping(sock, remoteJid, 250);
             const history = chatHistory.get(remoteJid) || [];
             const ans = (await aiChat(q, {
               history,
@@ -5079,12 +6308,19 @@ async function handleChatMessage(sock, botJid, msg) {
               quoted: quotedText,
               thread: getThreadContext(),
               persona: gdata(remoteJid).personality || '',
-            extraSystem: assistantContext(remoteJid),
+              extraSystem: assistantContext(remoteJid),
+              quality: q.length <= 240 ? 'fast' : 'smart',
+              maxTokens: q.length <= 240 ? 700 : 1200,
             })) || '';
-            if (!ans) return; // כשל AI — שותקים
+            if (!ans) { await noteAiBusy(sock, remoteJid); return; } // כשל AI
             pushHistory(remoteJid, 'user', q, msg.pushName || '');
             pushHistory(remoteJid, 'assistant', ans);
             await sock.sendMessage(remoteJid, { text: ans });
+            try {
+              const st = await chooseSticker({ jid: remoteJid, userText: q || rawText, answer: ans });
+              const stBuf = st && stickerBuffer(st);
+              if (stBuf) await sock.sendMessage(remoteJid, { sticker: stBuf });
+            } catch {}
             return;
           }
         }
@@ -5107,7 +6343,7 @@ async function handleChatMessage(sock, botJid, msg) {
             const _snd = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
             if (!(await checkFreeQuota(sock, remoteJid, _snd, msg.key.fromMe, isGroup))) return;
           }
-          await sendTyping(sock, remoteJid, 1000);
+          await sendTyping(sock, remoteJid, 250);
           const history = chatHistory.get(remoteJid) || [];
           const ans = (await aiChat(text, {
             history,
@@ -5117,11 +6353,18 @@ async function handleChatMessage(sock, botJid, msg) {
             intent: aiIntent,
             persona: gdata(remoteJid).personality || '',
             extraSystem: assistantContext(remoteJid),
+            quality: text.length <= 240 ? 'fast' : 'smart',
+            maxTokens: text.length <= 240 ? 700 : 1200,
           })) || '';
-          if (!ans) return; // כשל AI — שותקים
+          if (!ans) { await noteAiBusy(sock, remoteJid); return; } // כשל AI
           pushHistory(remoteJid, 'user', text, msg.pushName || '');
           pushHistory(remoteJid, 'assistant', ans);
           await sock.sendMessage(remoteJid, { text: ans });
+          try {
+            const st = await chooseSticker({ jid: remoteJid, userText: text || rawText, answer: ans });
+            const stBuf = st && stickerBuffer(st);
+            if (stBuf) await sock.sendMessage(remoteJid, { sticker: stBuf });
+          } catch {}
         }
       } catch (e) {
         console.error('שגיאה בהודעה:', e);
@@ -5147,6 +6390,10 @@ async function handleChatMessage(sock, botJid, msg) {
     for (const msg of list) {
       { const _id = `${msg?.key?.remoteJid}|${msg?.key?.id}`; if (msg?.key?.id) { if (seenMsgIds.has(_id)) continue; seenMsgIds.add(_id); if (seenMsgIds.size > 3000) seenMsgIds.delete(seenMsgIds.values().next().value); } }
       // 🗄️ קבוצת ארכיון: שומרים בלבד — בלי תגובה, בלי פקודות, בלי העברה לבוטים
+      if (SONG_CLIP_JID && msg?.key?.remoteJid === SONG_CLIP_JID) {
+        handleSongClipRequest(sock, msg).catch((e) => console.warn('song clip:', String(e?.message || '').slice(0, 120)));
+        continue;
+      }
       if (isArchiveGroup(msg?.key?.remoteJid)) { archiveMessage(msg); continue; }
       forwardGroupToBots(sock, msg).catch((e) => console.warn('🌉 group→bot:', String(e?.message || '').slice(0, 120)));
       // 📣 קבוצת פרסום: הודעה של הבעלים/מנהל בקבוצת-מקור מופצת לכל קבוצות היעד (מרווח קבוע בין שליחות)
@@ -5159,6 +6406,7 @@ async function handleChatMessage(sock, botJid, msg) {
         },
       }).catch((e) => console.warn('📣 publish:', String(e?.message || '').slice(0, 120)));
       // 📝 רישום לסטטוס: הודעה בפרטי לבוט = נרשם (עם הגנות ספאם; ראה status-signup.js)
+      ownerStickerFlow(sock, msg).catch((e) => console.warn('🖼️ ownerStickerFlow:', String(e?.message || '').slice(0, 120)));
       handleStatusSignup(sock, msg).catch((e) => console.warn('📝 status-signup:', String(e?.message || '').slice(0, 120)));
       // מעבדים במקביל — כל הודעה בהקשר תיוג משלה (דיוק מלא גם בעומס)
       const mj = (msg && msg.key && msg.key.remoteJid) || 'none';

@@ -208,6 +208,21 @@ export function mergeWarnAlias(gd, canonical, raw) {
   }
   return gd.warns[canonical] || 0;
 }
+/** מאפס אזהרות לפי מספר טלפון/LID מנורמל — עובד גם אם הזהות נשמרה בצורה אחרת */
+export function clearWarnsMatching(gd, ...ids) {
+  if (!gd.warns) return 0;
+  const wants = new Set(ids.filter(Boolean).map((x) => normId(x)).filter(Boolean));
+  if (!wants.size) return 0;
+  let n = 0;
+  for (const k of Object.keys(gd.warns)) {
+    if (wants.has(normId(k))) {
+      delete gd.warns[k];
+      n++;
+    }
+  }
+  return n;
+}
+
 export function clearWarnsAll(gd, ...ids) {
   if (!gd.warns) return;
   for (const id of new Set(ids.filter(Boolean))) delete gd.warns[id];
@@ -215,7 +230,8 @@ export function clearWarnsAll(gd, ...ids) {
 
 // ---------- השתקה מקומית (הבוט מוחק הודעות של מושתקים) ----------
 export function isMuted(gd, userId) {
-  return (gd.muted || []).includes(userId) || (gd.muted || []).includes(normId(userId));
+  const want = normId(userId);
+  return (gd.muted || []).some((x) => x === userId || normId(x) === want);
 }
 export function muteUser(gd, userId) {
   if (!gd.muted) gd.muted = [];
