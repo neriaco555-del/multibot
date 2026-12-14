@@ -142,6 +142,20 @@ export async function isSenderAdmin(sock, jid, senderId) {
   }
 }
 
+/** תפקיד הבוט בקבוצה — לאבחון: admin / superadmin / member / not-found */
+export async function botRole(sock, jid) {
+  try {
+    const meta = await getGroupMeta(sock, jid);
+    for (const c of [sock.user?.id, sock.user?.lid].filter(Boolean)) {
+      const p = findParticipant(meta, c);
+      if (p) return p.admin || 'member';
+    }
+    return 'not-found';
+  } catch (e) {
+    return `error:${String(e?.message || e).slice(0, 40)}`;
+  }
+}
+
 export async function isBotAdmin(sock, jid) {
   try {
     const meta = await getGroupMeta(sock, jid);

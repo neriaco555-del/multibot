@@ -47,7 +47,7 @@ import path from 'node:path';
 import { translateText, searchWeb } from './web-search.js';
 
 import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent, addReminder, listReminders, removeReminder, parseReminderInput, fmtReminderTime, popDueReminders, allReminderJids, setBirthday, todayBirthdays } from './advanced.js';
-import { hasBlockedLink, hasCurse, clearWarnsMatching, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
+import { hasBlockedLink, hasCurse, clearWarnsMatching, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, botRole, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
 import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText,
@@ -6017,13 +6017,28 @@ async function handleChatMessage(sock, botJid, msg) {
             const m = text.match(/^(נעל|נעילה|lock|פתח|פתיחה|unlock)\s*$/i);
             if (m) {
               if (!(await needAdmin())) return;
-              if (!(await needBotAdmin())) return;
               const lock = /^(נעל|נעילה|lock)$/i.test(m[1]);
+              const role = await botRole(sock, remoteJid).catch(() => 'unknown');
+              console.log(`🔐 ${lock ? 'נעילה' : 'פתיחה'} → ${remoteJid} | תפקיד הבוט: ${role}`);
               try {
                 await sock.groupSettingUpdate(remoteJid, lock ? 'announcement' : 'not_announced');
-                await sock.sendMessage(remoteJid, { text: lock ? `🔒 הקבוצה ננעלה — רק מנהלים יכולים לכתוב ✅` : `🔓 הקבוצה נפתחה — כולם יכולים לכתוב ✅` });
-              } catch {
-                await sock.sendMessage(remoteJid, { text: '😢 הפעולה נכשלה.' });
+                invalidateMeta(remoteJid);
+                await new Promise((r) => setTimeout(r, 1200));
+                const metaAfter = await getGroupMeta(sock, remoteJid).catch(() => null);
+                const isAnnounce = !!metaAfter?.announce;
+                const okNow = lock ? isAnnounce : !isAnnounce;
+                await sock.sendMessage(remoteJid, {
+                  text: okNow
+                    ? (lock ? '🔒 הקבוצה ננעלה — רק מנהלים יכולים לכתוב ✅' : '🔓 הקבוצה נפתחה — כולם יכולים לכתוב ✅')
+                    : `⚠️ שלחתי את הבקשה לוואצאפ אבל הקבוצה עדיין ${isAnnounce ? 'נעולה' : 'פתוחה'}. תפקיד הבוט: ${role}. נסה שוב בעוד רגע.`,
+                });
+              } catch (e) {
+                const msg = String(e?.message || e);
+                console.warn(`🔐 ${lock ? 'נעילה' : 'פתיחה'} נכשלה: ${msg.slice(0, 120)} | role=${role}`);
+                const hint = role === 'member' || role === 'not-found'
+                  ? 'אני לא מנהל בקבוצה — קדמו אותי למנהל ונסו שוב.'
+                  : 'וואצאפ סירב לבקשה.';
+                await sock.sendMessage(remoteJid, { text: `😢 ${lock ? 'הנעילה' : 'הפתיחה'} נכשלה — ${hint}\n(${msg.slice(0, 80)})` });
               }
               return;
             }

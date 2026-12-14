@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { gdata, save as saveStore } from './advanced.js';
+import { botRole } from './admin.js';
 
 const MINUTE = 60 * 1000;
 const MAX_WINDOWS = 3;
@@ -142,7 +143,8 @@ async function closeGroup(sock, jid, kind, L) {
   try {
     await sock.groupSettingUpdate(jid, 'announcement');
   } catch (e) {
-    console.warn(`🔒 נעילה נכשלה ב-${jid} (הבוט חייב להיות מנהל):`, String(e?.message || '').slice(0, 100));
+    const role = await botRole(sock, jid).catch(() => 'unknown');
+    console.warn(`🔒 נעילה נכשלה ב-${jid} (תפקיד הבוט: ${role}):`, String(e?.message || '').slice(0, 100));
     return false;
   }
   L.closed = kind;
@@ -164,7 +166,8 @@ async function openGroup(sock, jid, L) {
   try {
     await sock.groupSettingUpdate(jid, 'not_announced');
   } catch (e) {
-    console.warn(`🔓 פתיחה נכשלה ב-${jid}:`, String(e?.message || '').slice(0, 100));
+    const role = await botRole(sock, jid).catch(() => 'unknown');
+    console.warn(`🔓 פתיחה נכשלה ב-${jid} (תפקיד הבוט: ${role}):`, String(e?.message || '').slice(0, 100));
     return false;
   }
   L.closed = '';
