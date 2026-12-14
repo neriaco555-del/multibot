@@ -66,6 +66,7 @@ import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
 import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
 import { handleWallet, xpGain, xpMessage } from './wallet.js';
+import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText } from './partygames.js';
 import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
@@ -1997,17 +1998,22 @@ async function fireDueReminders(sock) {
   }
 }
 
-/** בונה טבלה ושולח כתמונה (ואם הציור נכשל — כטקסט). */
+/** בונה טבלה ושולחת כטקסט מסודר בוואצאפ (תמונה רק אם ביקשו במפורש). */
 async function sendTableReply(sock, jid, request, context) {
-  const tbl = await buildTable(request, context);
-  try {
-    const png = await renderTablePng(tbl);
-    const note = tbl.fromContext ? '' : '\n⚠️ הנתונים מהידע הכללי שלי — כדאי לוודא לפני שסומכים.';
-    await sock.sendMessage(jid, { image: png, caption: `📊 ${tbl.title || 'הטבלה שביקשת'}${note}` });
-  } catch (e) {
-    console.warn('table render fail:', String(e?.message || '').slice(0, 100));
-    await sock.sendMessage(jid, { text: tableToText(tbl) });
+  const wantImage = /^(תמונה|כתמונה|בתמונה|image)\b/i.test(String(request || '').trim());
+  const cleanReq = String(request || '').replace(/^(?:תמונה|כתמונה|בתמונה|image)\s*/i, '').trim() || request;
+  const tbl = await buildTable(cleanReq, context);
+  const note = tbl.fromContext ? '' : '\n⚠️ הנתונים מהידע הכללי שלי — כדאי לוודא לפני שסומכים.';
+  if (wantImage) {
+    try {
+      const png = await renderTablePng(tbl);
+      await sock.sendMessage(jid, { image: png, caption: `📊 ${tbl.title || 'הטבלה שביקשת'}${note}` });
+      return;
+    } catch (e) {
+      console.warn('table render fail:', String(e?.message || '').slice(0, 100));
+    }
   }
+  await sock.sendMessage(jid, { text: `${tableToWhatsAppText(tbl)}${note}` });
 }
 
 function isMentioningBot(msg, botJid) {
@@ -3533,6 +3539,11 @@ async function handleSunoCreation(sock, remoteJid, msg, req) {
 // טיפול בהודעה יחידה — הוצא מלולאת ה-upsert כדי לאפשר מקביליות (כל ה-continue המקוריים הפכו ל-return)
 async function handleChatMessage(sock, botJid, msg) {
       try {
+        // 🗳️ הצבעה בסקר טריוויה — מפענחים ועונים למצביע אם צדק
+        if (msg?.message?.pollUpdateMessage) {
+          handlePollVote({ sock, msg }).catch((e) => console.warn('poll vote:', String(e?.message || e).slice(0, 120)));
+          return;
+        }
         // מדלגים על כל הודעות החשבון עצמו — חוץ מפקודות שליטה (כבה/הדלק/השתק/פתח).
         // מגיב רק לאנשים אחרים.
         if (msg.key.fromMe) {
@@ -3823,13 +3834,17 @@ async function handleChatMessage(sock, botJid, msg) {
             if (/^[א-ד]$/.test(t)) letter = t;
             else if (/^[1-4]$/.test(t)) letter = ['א', 'ב', 'ג', 'ד'][+t - 1];
             if (letter) {
+              tr.answered = tr.answered || [];
               if (letter === tr.correct) {
                 gd.trivia = null;
                 saveStore();
                 xpGain(remoteJid, sender, msg.pushName || '', 5);
-                await sock.sendMessage(remoteJid, { text: `🎉 *נכון מאוד!* התשובה: ${tr.correct}\n+5 נקודות! (${(msg.pushName || 'שחקן')})` });
+                await sock.sendMessage(remoteJid, { text: `🎉 *נכון מאוד!* התשובה: ${tr.correct}${tr.options ? `) ${tr.options[['א', 'ב', 'ג', 'ד'].indexOf(tr.correct)]}` : ''}\n+5 XP! (${(msg.pushName || 'שחקן')})` });
+              } else if (!tr.answered.includes(sender)) {
+                tr.answered.push(sender);
+                saveStore();
+                await sock.sendMessage(remoteJid, { text: `❌ *${letter}* — לא נכון. נסו שוב! (${(msg.pushName || 'שחקן')})` });
               }
-              // תשובה שגויה = שקט, לא מתערבים בשיחה
             }
           } else if (tr && Date.now() >= tr.until) {
             gd.trivia = null;
@@ -3839,6 +3854,11 @@ async function handleChatMessage(sock, botJid, msg) {
           // 🎮 תשובות בלי ! — משחקים (איקס-עיגול / מילים-מעורבבות / מלחמת-משפטים) ואז סקר
           const tRaw = (rawText || '').trim();
           const isPlainNum = !rawText.startsWith(prefix) && /^\d+$/.test(tRaw);
+          // 🪢 איש תלוי — אות בודדת (או המילה השלמה) בלי !
+          if (!rawText.startsWith(prefix) && tRaw && hangmanActive(remoteJid) && /^[\u05d0-\u05eaA-Za-z]{1,20}$/.test(tRaw)) {
+            const hres = hangmanGuess(remoteJid, sender, msg.pushName || gd.names[sender] || 'שחקן', tRaw);
+            if (hres) { await sock.sendMessage(remoteJid, { text: hres.text }); return; }
+          }
           if (!rawText.startsWith(prefix) && tRaw && gd.scramble && !isPlainNum) {
             if (isScrambleAnswer(tRaw, gd.scramble.word)) {
               const word = gd.scramble.word;
@@ -4145,6 +4165,33 @@ async function handleChatMessage(sock, botJid, msg) {
             name: msg.pushName || '',
           }).catch((e) => (console.warn('wallet:', String(e?.message || e).slice(0, 120)), false));
           if (_wOk) return;
+        }
+
+        // 🎯 טריוויה כסקר ואצאפ + 🪢 איש תלוי
+        if (isGroup) {
+          const _tm = text.match(/^(טריוויה|trivia)$/i);
+          if (_tm) {
+            ack(sock, msg, '⏳');
+            const tr = await startTriviaPoll({ sock, jid: remoteJid, prefix }).catch(() => null);
+            if (!tr) {
+              await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי להכין שאלה עכשיו — נסו שוב בעוד רגע.' });
+            } else {
+              ack(sock, msg, '✅');
+            }
+            return;
+          }
+          const _hm = text.match(/^(איש[- ]תלוי|תלוי|hangman)(?:\s+(ביטול|בטל|stop|off))?$/i);
+          if (_hm) {
+            if (_hm[2]) {
+              gdata(remoteJid).hangman = null;
+              saveStore();
+              await sock.sendMessage(remoteJid, { text: '🪢 המשחק בוטל.' });
+              return;
+            }
+            const opening = startHangman(remoteJid, sender, msg.pushName || '');
+            await sock.sendMessage(remoteJid, { text: `🪢 *משחק איש תלוי — מתחילים!*\n${opening}` });
+            return;
+          }
         }
 
         // בקבוצת עוזר: "בוט תכין לי טבלה..." — מסירים את השם כדי שלא ייתפס כ"בוט <שאלה>" (צ'אט ישיר בלי ניתוב)
