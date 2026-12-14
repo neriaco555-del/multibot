@@ -34,6 +34,28 @@ const DEFAULT_CURSES = [
   'מזדיין', 'מזדין', 'מזוין', 'בן זונה', 'בת זונה', 'זונה', 'זונות', 'זין', 'זיין',
   'כוס', 'מניאק', 'שרמוטה', 'הומו', 'מפגר',
 ];
+/** נרמול טקסט לבדיקת מילים: בלי ניקוד, בלי תווי כיווניות, אותיות קטנות */
+const NICQ = /[\u0591-\u05C7]/g;
+function normCurse(s) {
+  return String(s || '')
+    .replace(NICQ, '')
+    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** מנקה ערך שנוסף לרשימה — למשל "<עירום> — הוספה לרשימה" → "עירום" */
+export function cleanCurseWord(w) {
+  let s = normCurse(w);
+  const angle = s.match(/^<([^>]+)>/);
+  if (angle) s = angle[1];
+  s = s.replace(/הוספה לרשימה/g, ' ');
+  s = s.split(/\s+[-–—]+\s+/)[0];
+  s = s.replace(/^[<>"'`.,;:!?()\[\]{}#*_~]+|[<>"'`.,;:!?()\[\]{}#*_~]+$/g, '').trim();
+  return s.slice(0, 40);
+}
+
 const HEB = 'א-תa-zA-Z0-9_';
 function hasWord(t, w) {
   // גבולות עבריים אמיתיים (\b לא עובד בעברית!) + אותיות יחס תחיליות (ב/כ/ל/מ/ש/ה/ו)
@@ -43,10 +65,23 @@ function hasWord(t, w) {
   const re = new RegExp(`(^|[^${HEB}])(?:[בכלמשהו]|וה|וב|וכ|ול|ומ|וש)?${esc}(?:ת|ים|ות)?(?![${HEB}])`, 'i');
   return re.test(t || '');
 }
+/** יוצאי דופן: מילים תמימות שמכילות "קללה" (כוס מים, כוס קפה וכו') */
+const CURSE_EXCEPTIONS = {
+  'כוס': /כוס\s*(?:של\s*)?(?:מים|קפה|תה|חלב|יין|בירה|קולה|מיץ|משקה|מרק|קר|חם|זכוכית|נייר|חד\s*פעמי)/i,
+  'זין': /(?:שם\s*)?זין\s*(?:של\s*)?(?:דג|כלב|חתול)/i,
+};
+
 export function hasCurse(text, extra = []) {
-  const t = String(text || '').toLowerCase();
-  const all = [...DEFAULT_CURSES, ...(extra || [])];
-  return all.some((w) => w && hasWord(t, String(w).toLowerCase()));
+  const t = normCurse(text);
+  if (!t) return false;
+  const all = [...DEFAULT_CURSES, ...(extra || [])]
+    .map((w) => cleanCurseWord(w))
+    .filter((w) => w && w.length >= 2);
+  return all.some((w) => {
+    const ex = CURSE_EXCEPTIONS[w];
+    if (ex && ex.test(t)) return false;
+    return hasWord(t, w);
+  });
 }
 
 // ---------- מטמון מטא-דאטה של קבוצה (למנוע הצפת API) ----------

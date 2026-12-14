@@ -40,7 +40,7 @@ import path from 'node:path';
 import { translateText, searchWeb } from './web-search.js';
 
 import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent } from './advanced.js';
-import { hasBlockedLink, hasCurse, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
+import { hasBlockedLink, hasCurse, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
 import { isAssistantGroup, setAssistantGroup, assistantGate, markEngaged, stripBotName, buildTable, renderTablePng, tableToText,
@@ -4522,20 +4522,22 @@ async function handleChatMessage(sock, botJid, msg) {
             }
           }
           {
-            const m = text.match(/^(מילה-אסורה)(?=\s|:|-|$)\s*[:\-]?\s*(.*)$/is);
+            const m = text.match(/^(מילה-אסורה|הוסף-מילה)(?=\s|:|-|$)\s*[:\-]?\s*(.*)$/is);
             if (m) {
-              const w = (m[2] || '').trim().slice(0, 40);
+              const w = cleanCurseWord(m[2] || '');
               if (!w) {
                 await sock.sendMessage(remoteJid, { text: `🤬 כתוב: ${prefix}מילה-אסורה <מילה>\nדוגמה: ${prefix}מילה-אסורה ספאם` });
                 return;
               }
               if (!(await needAdmin())) return;
               const gd = gdata(remoteJid);
+              gd.curseExtra = (gd.curseExtra || []).map((x) => cleanCurseWord(x)).filter(Boolean);
               if (!gd.curseExtra.includes(w)) {
                 gd.curseExtra.push(w);
                 saveStore();
               }
-              await sock.sendMessage(remoteJid, { text: `🤬 "${w}" נוספה לרשימה האסורה ✅` });
+              const works = hasCurse(`בדיקה ${w} בדיקה`, gd.curseExtra);
+              await sock.sendMessage(remoteJid, { text: `🤬 "${w}" נוספה לרשימה האסורה ${works ? '✅ (נבדק)' : '⚠️ (לא זוהתה)'}` });
               return;
             }
           }
@@ -4549,15 +4551,16 @@ async function handleChatMessage(sock, botJid, msg) {
               }
               if (!(await needAdmin())) return;
               const gd = gdata(remoteJid);
-              gd.curseExtra = (gd.curseExtra || []).filter((x) => x !== w);
+              const target = cleanCurseWord(w);
+              gd.curseExtra = (gd.curseExtra || []).filter((x) => cleanCurseWord(x) !== target);
               saveStore();
-              await sock.sendMessage(remoteJid, { text: `🤬 "${w}" הוסרה מהרשימה.` });
+              await sock.sendMessage(remoteJid, { text: `🤬 "${target || w}" הוסרה מהרשימה.` });
               return;
             }
           }
           if (/^(מילים-אסורות|רשימה-אסורה)$/i.test(text)) {
             const gd = gdata(remoteJid);
-            const extra = gd.curseExtra || [];
+            const extra = (gd.curseExtra || []).map((x) => cleanCurseWord(x)).filter(Boolean);
             await sock.sendMessage(remoteJid, {
               text: extra.length
                 ? `🤬 *מילים אסורות נוספות:*\n• ${extra.join('\n• ')}\n\n(יש גם רשימת בסיס מובנית)`
