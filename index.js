@@ -58,6 +58,7 @@ import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js'
 import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
 import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
+import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
 const HELP_1 = `🤖 *${config.BOT_NAME} — מדריך מלא (חלק 1: AI ומדיה)*
@@ -3070,6 +3071,17 @@ async function handleChatMessage(sock, botJid, msg) {
 
         // בקבוצה: להגיב רק עם קידומת / תיוג / תשובה (reply) להודעת הבוט / תמונה עם כיתוב / בקשת סטיקר
         let text = rawText;
+        // --- 🛡️ שומר חכם (AI): קישורים, ברקודים, קללות וכללי הבעלים ---
+        {
+          const _sgSender = msg.key.participant || (msg.key.fromMe ? 'me' : remoteJid);
+          let _sgAdmin = isOwnerMsg(msg, remoteJid);
+          if (!_sgAdmin) { try { _sgAdmin = await isSenderAdmin(sock, remoteJid, _sgSender); } catch { _sgAdmin = false; } }
+          const _sgText = rawText.startsWith(prefix) ? rawText.slice(prefix.length).replace(/^[!]+/, '').trim() : rawText;
+          if (await guardCommands({ sock, msg, jid: remoteJid, text: _sgText, prefix, isAdmin: _sgAdmin }).catch(() => false)) return;
+          const _sgRemoved = await smartGuard({ sock, msg, jid: remoteJid, text: rawText, isGroup: !!isGroup, isAdmin: _sgAdmin })
+            .catch((e) => (console.warn('smartguard:', String(e?.message || e).slice(0, 100)), false));
+          if (_sgRemoved) return;
+        }
         let usedPrefix = false;
         let assistantAddressed = false;
         if (text.startsWith(prefix)) {
