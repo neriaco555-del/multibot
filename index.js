@@ -2341,7 +2341,7 @@ async function schedulerTick() {
             gd.shabbatState = 'off';
             try { saveStore(); } catch {}
             console.log(`🌟 שבת יצאה — פותח ${jid}`);
-            try { await sock.groupSettingUpdate(jid, 'not_announced'); }
+            try { await sock.groupSettingUpdate(jid, 'not_announcement'); }
             catch (e) { console.warn('🕯️ פתיחה נכשלה:', (e?.message || '').slice(0, 100)); }
             try {
               await shabbatSend(sock, jid, { text: `🌟 *שבוע טוב!* ✨\n\nהקבוצה נפתחה — הבוט חזר לעבוד כרגיל 🤖` });

@@ -163,7 +163,7 @@ export async function setGroupAnnounce(sock, jid, locked, tries = 3) {
   let lastAnnounce = null;
   for (let i = 0; i < tries; i++) {
     try {
-      await sock.groupSettingUpdate(jid, want ? 'announcement' : 'not_announced');
+      await sock.groupSettingUpdate(jid, want ? 'announcement' : 'not_announcement');
     } catch (e) {
       lastErr = String(e?.message || e);
       console.warn(`setGroupAnnounce(${want}) נכשל בניסיון ${i + 1}: ${lastErr.slice(0, 100)}`);
