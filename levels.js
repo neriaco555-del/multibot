@@ -81,7 +81,10 @@ export async function levelSticker(level) {
 
 async function toWebp(raw) {
   try {
-    return await sharp(raw).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 90 }).toBuffer();
+    const meta = await sharp(raw).metadata();
+    // סטיקר שכבר מוכן (WebP 512x512) נשלח כמו שהוא — בלי אובדן איכות נוסף
+    if (meta.format === 'webp' && meta.width === 512 && meta.height === 512 && raw.length <= 900 * 1024) return raw;
+    return await sharp(raw).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 92 }).toBuffer();
   } catch {
     return raw;
   }
