@@ -311,6 +311,16 @@ await checkAsync('כרטיס חבר ופרופיל קבוצה', async () => {
   assert(String(out3.at(-1)).includes('קבוצת בדיקה') && String(out3.at(-1)).includes('מנהלים'), 'פרופיל הקבוצה לא נבנה');
 });
 
+await checkAsync('קישורים שמורים: שמירה, רשימה, מחיקה', async () => {
+  const soc = await import('../social.js');
+  assert(soc.extractUrl('תראו https://example.com/x?a=1 סוף') === 'https://example.com/x?a=1', 'חילוץ קישור נכשל');
+  const r = await soc.saveLink(JID, 'https://example.com/page', A, 'בודק');
+  assert(r.ok, r.error);
+  assert(soc.linksText(JID).includes('example.com'), 'הרשימה ריקה');
+  assert((await soc.saveLink(JID, 'https://example.com/page', A, 'בודק')).ok === false, 'כפילות התקבלה');
+  assert(soc.deleteLink(JID, 1), 'המחיקה נכשלה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

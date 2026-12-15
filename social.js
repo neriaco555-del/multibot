@@ -164,3 +164,58 @@ export function whoComing(jid) {
     ].join('\n'),
   };
 }
+
+/* ================= 🔗 קישורים שמורים ================= */
+
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+
+export function extractUrl(text) {
+  const m = String(text || '').match(URL_RE);
+  return m ? m[0].replace(/[).,]+$/, '') : null;
+}
+
+function linksOf(jid) {
+  const gd = gdata(jid);
+  if (!Array.isArray(gd.links)) gd.links = [];
+  return gd.links;
+}
+
+/** שומר קישור עם כותרת (נסיון תצוגה מקדימה, ואם אין — הדומיין). */
+export async function saveLink(jid, url, by = '', name = '') {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'זה לא נראה כמו קישור' };
+  const list = linksOf(jid);
+  if (list.some((l) => l.url === u)) return { ok: false, error: 'הקישור הזה כבר שמור' };
+  let title = '';
+  try {
+    const { getLinkPreview } = await import('link-preview-js');
+    const p = await getLinkPreview(u, { timeout: 6000, headers: { 'user-agent': 'Mozilla/5.0 multi-bot' } });
+    title = String(p?.title || p?.siteName || '').slice(0, 90);
+  } catch {}
+  if (!title) {
+    try { title = new URL(u).hostname.replace(/^www\./, ''); } catch { title = 'קישור'; }
+  }
+  list.push({ url: u, title, by, name: String(name || '').slice(0, 40), at: Date.now() });
+  if (list.length > 100) list.splice(0, list.length - 100);
+  saveStore();
+  return { ok: true, title, count: list.length };
+}
+
+export function linksText(jid, limit = 10) {
+  const list = linksOf(jid).slice(-limit).reverse();
+  if (!list.length) return '🔗 אין קישורים שמורים. כתבו: שמור-קישור <כתובת>';
+  return [
+    `🔗 *קישורים שמורים* (${linksOf(jid).length})`,
+    '',
+    ...list.map((l, i) => `${i + 1}. ${l.title}\n${l.url}${l.name ? ` — ${l.name}` : ''}`),
+  ].join('\n');
+}
+
+export function deleteLink(jid, n) {
+  const list = linksOf(jid);
+  const idx = list.length - Number(n);
+  if (!(idx >= 0 && idx < list.length)) return null;
+  const [rem] = list.splice(idx, 1);
+  saveStore();
+  return rem;
+}
