@@ -58,7 +58,7 @@ import { attachStatusAudience, startStatuses } from './statuses.js';
 import { handleStatusSignup } from './status-signup.js';
 import { startShorts, isShortsGroup } from './shorts.js';
 import { startTgBridge, forwardGroupToBots, connectTgBot, disconnectTgBot, listTgBots } from './tgbridge.js';
-import { publishFromGroup, publishText, isPublishGroup, isPublishContent } from './publish.js';
+import { publishFromGroup, publishText, isPublishGroup, isPublishContent, publishOwnerContent, addTarget, removeTarget, targetList, setPublishEnabled } from './publish.js';
 import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js';
 
 
@@ -2126,6 +2126,17 @@ async function sendTableReply(sock, jid, request, context) {
 const CONTACTS_INVITE = 'D8oEUIqTKMW4ptrz7YIGAF';
 let contactsJid = savedGroupJid();
 const contactsAutoAt = new Map();
+const ownerPending = new Map();
+
+/** שמות הקבוצות המוכרות (bot-store.knownGroups) — לקריאה בלבד, נטען מהקובץ. */
+function knownGroupsNow() {
+  try {
+    const j = JSON.parse(fs.readFileSync(new URL('./bot-store.json', import.meta.url), 'utf-8'));
+    return j?.knownGroups || {};
+  } catch {
+    return {};
+  }
+}
 
 async function resolveContactsGroup(sock) {
   if (contactsJid) return contactsJid;
@@ -3756,7 +3767,148 @@ async function handleChatMessage(sock, botJid, msg) {
         const remoteJid = msg.key.remoteJid;
         const isGroup = remoteJid.endsWith('@g.us');
         if (isGroup && isShortsGroup(remoteJid)) return; // 📺 קבוצת שורטים — לא מגיב לכלום
-        if (/@(s\.whatsapp\.net|lid)$/.test(remoteJid) && !msg.key.fromMe) return; // 🔇 פרטי — לא מגיב
+        if (/@(s\.whatsapp\.net|lid)$/.test(remoteJid) && !msg.key.fromMe && !isOwnerMsg(msg, remoteJid)) return; // 🔇 פרטי — לא מגיב (למעט הבעלים)
+        // 📣 פרסום מהבעלים בפרטי (טקסט/תמונה/סרטון/מסמך) לכל קבוצות היעד
+        if (!isGroup && isOwnerMsg(msg, remoteJid)) {
+          try {
+            const dmRaw = (getTextMessage(msg) || '').trim();
+            const dmText = dmRaw.replace(/^[!.]\s*/, '');
+            const ownMedia = msg.message?.imageMessage ? 'image'
+              : msg.message?.videoMessage ? 'video'
+              : (msg.message?.documentMessage ? 'document' : (msg.message?.audioMessage ? 'audio' : null));
+            if (ownMedia) {
+              // שומרים את המדיה האחרונה של הבעלים — לפרסום עם הפקודה "פרסם"
+              ownerPending.set(remoteJid, { msg, at: Date.now() });
+              if (ownerPending.size > 20) ownerPending.delete(ownerPending.keys().next().value);
+              if (!/^פרסם/.test(dmText)) {
+                // לא פקודת פרסום — ממשיכים כרגיל (סטיקר/תמונה/אחר)
+                if (!dmText) {
+                  await sock.sendMessage(remoteJid, { text: `📣 שמרתי את המדיה. לפרסום בכל ${targetList().length} קבוצות: כתוב *פרסם*` }).catch(() => {});
+                }
+                return;
+              }
+            }
+
+            const mAdd = dmText.match(/^פרסם-הוסף\s+(.+)$/is);
+            if (mAdd) {
+              const arg = mAdd[1].trim();
+              let gid = '';
+              if (arg.endsWith('@g.us')) gid = arg;
+              else if (/chat\.whatsapp\.com\//i.test(arg)) {
+                const code = arg.split('chat.whatsapp.com/')[1].split(/[?\s]/)[0];
+                const info = await sock.groupGetInviteInfo(code).catch(() => null);
+                gid = info?.id || '';
+              } else {
+                const known = knownGroupsNow();
+                const hits = Object.entries(known).filter(([, v]) => String(v?.subject || '').toLowerCase().includes(arg.toLowerCase()));
+                if (hits.length === 1) gid = hits[0][0];
+                else if (hits.length > 1) {
+                  await sock.sendMessage(remoteJid, { text: `יש כמה התאמות:\n${hits.slice(0, 8).map(([j, v]) => `• ${v?.subject || j}\n  ${j}`).join('\n')}\nשלח את המזהה המלא.` });
+                  return;
+                }
+              }
+              if (!gid) {
+                await sock.sendMessage(remoteJid, { text: 'לא מצאתי את הקבוצה. שלח מזהה (@g.us), קישור הזמנה, או שם מדויק.' });
+                return;
+              }
+              const r = addTarget(gid);
+              const subj = knownGroupsNow()[gid]?.subject || gid;
+              await sock.sendMessage(remoteJid, { text: r.ok ? `✅ נוספה: ${subj}\nסה״כ ${r.count} קבוצות יעד.` : `ℹ️ ${r.error} (${r.count ?? targetList().length} יעדים)` });
+              return;
+            }
+
+            const mRem = dmText.match(/^פרסם-הסר\s+(.+)$/is);
+            if (mRem) {
+              const arg = mRem[1].trim();
+              let gid = arg.endsWith('@g.us') ? arg : '';
+              if (!gid) {
+                const known = knownGroupsNow();
+                const hits = Object.entries(known).filter(([, v]) => String(v?.subject || '').toLowerCase().includes(arg.toLowerCase()));
+                if (hits.length === 1) gid = hits[0][0];
+              }
+              if (!gid) {
+                const idx = Number(arg);
+                const list0 = targetList();
+                if (idx >= 1 && idx <= list0.length) gid = list0[idx - 1];
+              }
+              const r = removeTarget(gid);
+              await sock.sendMessage(remoteJid, { text: r.ok ? `🗑️ הוסרה. נותרו ${r.count} קבוצות יעד.` : `ℹ️ ${r.error}` });
+              return;
+            }
+
+            if (/^פרסם-רשימה$/i.test(dmText)) {
+              const list0 = targetList();
+              if (!list0.length) {
+                await sock.sendMessage(remoteJid, { text: '📭 אין קבוצות יעד. הוסף עם: פרסם-הוסף <שם/קישור>' });
+                return;
+              }
+              const known = knownGroupsNow();
+              const lines = list0.map((j, i) => `${i + 1}. ${known[j]?.subject || j}\n   ${j}`);
+              await sock.sendMessage(remoteJid, { text: `📣 *קבוצות הפרסום* (${list0.length})\n\n${lines.join('\n')}\n\nלהסרה: פרסם-הסר <מספר>` });
+              return;
+            }
+
+            if (/^פרסם-(הפסק|כבה|off)$/i.test(dmText)) {
+              setPublishEnabled(false);
+              await sock.sendMessage(remoteJid, { text: '⏸️ הפרסום הושבת. להפעלה: פרסם-המשך' });
+              return;
+            }
+            if (/^פרסם-(המשך|הפעל|on)$/i.test(dmText)) {
+              setPublishEnabled(true);
+              await sock.sendMessage(remoteJid, { text: `▶️ הפרסום הופעל — ${targetList().length} קבוצות יעד.` });
+              return;
+            }
+
+            const mPub = dmText.match(/^פרסם(?:\s+([\s\S]+))?$/i);
+            if (mPub) {
+              const typed = (mPub[1] || '').trim();
+              const [kind, mediaMsg] = ownMedia ? [ownMedia, msg] : [null, null];
+              const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+              const quotedCtx = msg.message?.extendedTextMessage?.contextInfo;
+              const qText = quoted ? (quoted.conversation || quoted.extendedTextMessage?.text || quoted.imageMessage?.caption || quoted.videoMessage?.caption || '') : '';
+              const qKind = quoted?.imageMessage ? 'image' : quoted?.videoMessage ? 'video' : quoted?.documentMessage ? 'document' : quoted?.audioMessage ? 'audio' : null;
+
+              let payload = null;
+              let useMedia = kind ? { msg, kind } : (qKind ? { msg: { key: { remoteJid, id: quotedCtx.stanzaId, fromMe: false }, message: quoted }, kind: qKind } : null);
+              if (!useMedia) {
+                const pend = ownerPending.get(remoteJid);
+                if (pend && Date.now() - pend.at < 15 * 60 * 1000) {
+                  const pm = pend.msg.message || {};
+                  const pk = pm.imageMessage ? 'image' : pm.videoMessage ? 'video' : pm.documentMessage ? 'document' : pm.audioMessage ? 'audio' : null;
+                  if (pk) { useMedia = { msg: pend.msg, kind: pk }; ownerPending.delete(remoteJid); }
+                }
+              }
+              if (useMedia) {
+                await sock.sendMessage(remoteJid, { text: '⏳ מוריד את המדיה ומפרסם…' }).catch(() => {});
+                try {
+                  const buf = await downloadMediaMessage(useMedia.msg, 'buffer', {});
+                  const meta = useMedia.msg.message?.[`${useMedia.kind}Message`] || {};
+                  payload = { media: { kind: useMedia.kind, buffer: buf, mimetype: meta.mimetype, caption: (typed || meta.caption || qText || '').slice(0, 900), fileName: meta.fileName } };
+                } catch (e) {
+                  await sock.sendMessage(remoteJid, { text: `😕 לא הצלחתי להוריד את המדיה (${String(e?.message || e).slice(0, 60)})` });
+                  return;
+                }
+              } else {
+                const body = typed || qText;
+                if (!body) {
+                  await sock.sendMessage(remoteJid, { text: `📣 מה לפרסם?\n• פרסם <טקסט> — טקסט\n• שלח תמונה/סרטון ואז פרסם — מדיה\n• השב על הודעה עם פרסם — אותה הודעה\n\nניהול: פרסם-רשימה · פרסם-הוסף <קבוצה> · פרסם-הסר <מספר> · פרסם-הפסק / פרסם-המשך` });
+                  return;
+                }
+                payload = { text: body };
+              }
+              const res = await publishOwnerContent(sock, payload, remoteJid);
+              await sock.sendMessage(remoteJid, {
+                text: res.ok
+                  ? `✅ פורסם ל-${res.sent}/${res.total} קבוצות${res.failed?.length ? `\n❌ נכשלו ${res.failed.length}` : ''}`
+                  : `⚠️ ${res.error}`,
+              });
+              return;
+            }
+          } catch (e) {
+            console.warn('publish dm:', String(e?.message || e).slice(0, 120));
+          }
+        }
+
         // 🕯️ שבת: דממה מוחלטת (קבוצה נעולה + שום תגובה) — חוץ מבעלים
         {
           const shAct = shabbatActive();

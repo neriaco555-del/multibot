@@ -134,3 +134,78 @@ export function publishText(sock, text) {
     log({ at: Date.now(), source: 'panel', kind: 'text', preview: body.slice(0, 80), total: cfg.targets.length, sent, failed });
   }).then(() => ({ ok: true }));
 }
+
+/* ================= 📣 פרסום מהבעלים בפרטי ================= */
+
+function rawCfg() {
+  try { return JSON.parse(fs.readFileSync(CFG, 'utf-8')) || {}; } catch { return {}; }
+}
+
+function writeCfg(next) {
+  try {
+    fs.writeFileSync(CFG, JSON.stringify({ ...next, at: Date.now() }));
+    cache = { at: 0, cfg: null };
+    return true;
+  } catch (e) {
+    console.warn('publish cfg write:', String(e?.message || e).slice(0, 120));
+    return false;
+  }
+}
+
+export function targetList() {
+  return readCfg().targets;
+}
+
+export function addTarget(jid) {
+  const j = String(jid || '').trim();
+  if (!j.endsWith('@g.us')) return { ok: false, error: 'זה לא מזהה קבוצה' };
+  const cfg = rawCfg();
+  const targets = list(cfg.targets);
+  if (targets.includes(j)) return { ok: false, error: 'הקבוצה כבר ברשימה', count: targets.length };
+  targets.push(j);
+  writeCfg({ ...cfg, targets });
+  return { ok: true, count: targets.length };
+}
+
+export function removeTarget(jid) {
+  const j = String(jid || '').trim();
+  const cfg = rawCfg();
+  const targets = list(cfg.targets);
+  if (!targets.includes(j)) return { ok: false, error: 'הקבוצה לא ברשימה', count: targets.length };
+  writeCfg({ ...cfg, targets: targets.filter((t) => t !== j) });
+  return { ok: true, count: targets.length - 1 };
+}
+
+export function setPublishEnabled(on) {
+  const cfg = rawCfg();
+  writeCfg({ ...cfg, publishEnabled: !!on });
+  return !!on;
+}
+
+/**
+ * מפרסם תוכן שהבעלים שלח בפרטי לכל קבוצות היעד.
+ * item: { text } או { media: { kind, buffer, mimetype, caption, fileName } }
+ */
+export async function publishOwnerContent(sock, item = {}, ownerJid = '') {
+  const cfg = readCfg();
+  const targets = cfg.targets;
+  if (!cfg.publishEnabled) return { ok: false, error: 'הפרסום מושבת (פרסם-המשך להפעלה)' };
+  if (!targets.length) return { ok: false, error: 'אין קבוצות יעד — הוסף עם פרסם-הוסף' };
+  const { text = '', media = null } = item;
+  if (!text && !media) return { ok: false, error: 'אין תוכן לפרסום' };
+  if (media && Number(media.buffer?.length || 0) > MAX_MEDIA) return { ok: false, error: 'הקובץ גדול מדי (עד 64MB)' };
+  const make = media
+    ? () => mk(builders[media.kind](media.buffer, {
+        caption: media.caption || '',
+        mimetype: media.mimetype,
+        fileName: media.fileName,
+      }))
+    : () => mk({ text: String(text).slice(0, 4000) });
+  const preview = (text || media?.caption || media?.fileName || media?.kind || '').slice(0, 80);
+  const res = await enqueue(async () => {
+    const r = await sendAll(sock, targets, make, cfg.gapSec);
+    log({ at: Date.now(), source: ownerJid || 'owner-dm', kind: media?.kind || 'text', preview, total: targets.length, sent: r.sent, failed: r.failed });
+    return r;
+  });
+  return { ok: true, sent: res?.sent || 0, failed: res?.failed || [], total: targets.length };
+}
