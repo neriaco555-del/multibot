@@ -253,6 +253,13 @@ export async function renderTablePng({ title, headers, rows }) {
     y += h;
     if (ri === all.length - 1) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#cfcfcf" stroke-width="2"/>`;
   });
+  // קווי הפרדה אנכיים בין כל העמודות — מלמעלה למטה
+  const tableBottom = y;
+  let bx = rightEdge;
+  for (let c = 0; c < cols - 1; c++) {
+    bx -= colW[c];
+    svg += `<line x1="${bx}" y1="${titleH + 8}" x2="${bx}" y2="${tableBottom - 8}" stroke="#ececec" stroke-width="1"/>`;
+  }
   svg += '</svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
