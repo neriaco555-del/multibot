@@ -29,6 +29,7 @@
    ssh ubuntu@<server> 'cd ~/guardtest && node tests/smoke.mjs'
    ```
    הבדיקות מכסות ארנק, רמות, משימות, חידון, אירועים, קופה, אלבום, טורניר, טבלאות, איש תלוי, נעילות וגיבוי.
+   בדיקת משתנים לא מוגדרים (תופסת `ReferenceError` בזמן ריצה): `node tests/undeclared.mjs`
 2. **העלאה**: `scp` ל-`/tmp` → `cp` ל-`~/wa-multibot` → `node --check` → `systemctl restart wa-multibot` → אימות `✅ מחובר לוואטסאפ` ואין `SyntaxError`/`ReferenceError`.
 3. **אסור** לדרוס `games.js`, ואסור להחליף `index.js` בלי `grep` שמוודא ש-`handleGroupTools`, `ownerNow`, `smartGuard`, `handleWallet`, `tournamentTick`, `addToAlbum` עדיין מיובאים.
 4. קבצי מצב (`wallet.json`, `bot-store.json`, `grouptools.json`, `tournament.json`) לא נכנסים ל-git.

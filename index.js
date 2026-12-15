@@ -4023,7 +4023,8 @@ async function handleChatMessage(sock, botJid, msg) {
           const isPlainNum = !rawText.startsWith(prefix) && /^\d+$/.test(tRaw);
           // 🪢 איש תלוי — אות בודדת (או המילה השלמה) בלי !
           if (!rawText.startsWith(prefix) && tRaw && hangmanActive(remoteJid) && /^[\u05d0-\u05eaA-Za-z]{1,20}$/.test(tRaw)) {
-            const hres = hangmanGuess(remoteJid, sender, msg.pushName || gd.names[sender] || 'שחקן', tRaw);
+            const hSender = msg.key.participant || remoteJid;
+            const hres = hangmanGuess(remoteJid, hSender, msg.pushName || gd.names[hSender] || 'שחקן', tRaw);
             if (hres) { await sock.sendMessage(remoteJid, { text: hres.text }); return; }
           }
           if (!rawText.startsWith(prefix) && tRaw && gd.scramble && !isPlainNum) {
@@ -4870,7 +4871,7 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: '🪢 המשחק בוטל.' });
               return;
             }
-            const opening = startHangman(remoteJid, sender, msg.pushName || '');
+            const opening = startHangman(remoteJid, msg.key.participant || remoteJid, msg.pushName || '');
             await sock.sendMessage(remoteJid, { text: `🪢 *משחק איש תלוי — מתחילים!*\n${opening}` });
             return;
           }
