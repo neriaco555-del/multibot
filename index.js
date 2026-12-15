@@ -2053,8 +2053,10 @@ async function fireDueReminders(sock) {
 
 /** בונה טבלה ושולחת כטקסט מסודר בוואצאפ (תמונה רק אם ביקשו במפורש). */
 async function sendTableReply(sock, jid, request, context) {
-  const wantImage = /^(תמונה|כתמונה|בתמונה|image)\b/i.test(String(request || '').trim());
-  const cleanReq = String(request || '').replace(/^(?:תמונה|כתמונה|בתמונה|image)\s*/i, '').trim() || request;
+  const reqText = String(request || '').trim();
+  const wantText = /(טקסט|text)$/i.test(reqText) || /^(טקסט|text)\b/i.test(reqText);
+  const wantImage = !wantText;
+  const cleanReq = reqText.replace(/^(?:תמונה|כתמונה|בתמונה|image|טקסט|text)\s*/i, '').replace(/\s+(?:טקסט|text)$/i, '').trim() || request;
   const tbl = await buildTable(cleanReq, context);
   const note = tbl.fromContext ? '' : '\n⚠️ הנתונים מהידע הכללי שלי — כדאי לוודא לפני שסומכים.';
   if (wantImage) {

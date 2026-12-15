@@ -158,6 +158,15 @@ const FS = 24;
 const charW = (c) => (/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(c) ? 30 : /\s/.test(c) ? 7 : /[0-9]/.test(c) ? 14 : 13.5);
 const textW = (s) => [...s].reduce((a, c) => a + charW(c), 0);
 
+function cutTo(s, maxW) {
+  let out = '';
+  for (const ch of String(s)) {
+    if (textW(out + ch) > maxW) return out ? `${out}…` : ch;
+    out += ch;
+  }
+  return out;
+}
+
 function wrap(s, maxW) {
   const lines = [];
   let cur = '';
@@ -166,42 +175,83 @@ function wrap(s, maxW) {
     if (cur && textW(next) > maxW) { lines.push(cur); cur = w; } else cur = next;
   }
   if (cur) lines.push(cur);
-  return (lines.length ? lines : ['']).slice(0, 3);
+  const fixed = [];
+  for (const l of lines) {
+    if (textW(l) <= maxW) { fixed.push(l); continue; }
+    let rest = l;
+    while (rest && fixed.length < 3) {
+      const part = cutTo(rest, maxW);
+      fixed.push(part);
+      rest = part.endsWith('…') ? '' : rest.slice(part.length);
+    }
+  }
+  return (fixed.length ? fixed : ['']).slice(0, 3);
 }
 
 /** מצייר טבלה RTL כתמונת PNG (Buffer). sharp אופציונלי כמו בסטיקרים. */
+const COIN_RE = /[🪙💰]/u;
+
 export async function renderTablePng({ title, headers, rows }) {
   const sharp = (await import('sharp')).default;
-  const PAD = 14, MAXCOL = 380, LH = 32;
+  const PAD = 26;
+  const MAXCOL = 460;
+  const LH = 34;
+  const ROWH = 64;
+  const FONT = "'Noto Sans Hebrew','DejaVu Sans',Arial,sans-serif";
+  const FS = 27;
   const all = [headers, ...rows];
-  const colW = headers.map((_, c) =>
-    Math.min(MAXCOL, Math.max(70, ...all.map((r) => textW(r[c] || '')))) + PAD * 2);
-  const W = colW.reduce((a, b) => a + b, 0);
-  const wrapped = all.map((r) => r.map((cell, c) => wrap(cell, colW[c] - PAD * 2)));
-  const rowH = wrapped.map((r) => Math.max(...r.map((l) => l.length)) * LH + PAD);
-  const titleH = title ? 64 : 12;
-  const H = titleH + rowH.reduce((a, b) => a + b, 0) + 12;
-
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W + 24}" height="${H}" viewBox="-12 0 ${W + 24} ${H}">` +
-    `<rect x="-12" width="${W + 24}" height="${H}" fill="#ffffff"/>`;
-  if (title) {
-    svg += `<text x="${W}" y="42" font-family="${FONT}" font-size="30" font-weight="bold" fill="#0b3d2e" text-anchor="end">${esc(title)}</text>`;
+  const cols = headers.length;
+  const coinCols = new Set();
+  for (let c = 0; c < cols; c++) {
+    const vals = all.map((r) => String(r[c] ?? '')).filter((v) => v.trim());
+    if (vals.length && vals.filter((v) => COIN_RE.test(v)).length >= vals.length / 2) coinCols.add(c);
   }
+  const shown = (cell, c) => String(cell ?? '').replace(COIN_RE, '').trim();
+  const colW = headers.map((_, c) =>
+    Math.min(MAXCOL, Math.max(96, Math.ceil(Math.max(...all.map((r) => textW(shown(r[c], c)))) * 1.15))) +
+    PAD * 2 + (coinCols.has(c) ? 36 : 0));
+  const W = colW.reduce((a, b) => a + b, 0) + 44;
+  const wrapped = all.map((r) => r.map((cell, c) => wrap(shown(cell, c), colW[c] - PAD * 2 - (coinCols.has(c) ? 36 : 0))));
+  const rowH = wrapped.map((r) => Math.max(ROWH, Math.max(...r.map((l) => l.length)) * LH + 30));
+  const titleH = title ? 78 : 0;
+  const H = titleH + rowH.reduce((a, b) => a + b, 0) + 8;
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+  svg += `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="18" ry="18" fill="#ffffff" stroke="#d9d9d9" stroke-width="2"/>`;
+  if (title) {
+    svg += `<text x="${W / 2}" y="50" font-family="${FONT}" font-size="31" font-weight="bold" fill="#111111" text-anchor="middle">${esc(title)}</text>`;
+  }
+  const coin = (x, y) =>
+    `<g><circle cx="${x + 11}" cy="${y}" r="11" fill="#f5c542" stroke="#c99a17" stroke-width="2"/>` +
+    `<text x="${x + 11}" y="${y + 6}" font-family="${FONT}" font-size="15" font-weight="bold" fill="#8a6400" text-anchor="middle">₪</text></g>`;
+  const rightEdge = W - 22 - PAD / 2;
   let y = titleH;
   all.forEach((r, ri) => {
     const h = rowH[ri];
-    const fill = ri === 0 ? '#128c7e' : ri % 2 ? '#f1f8f6' : '#ffffff';
-    svg += `<rect x="0" y="${y}" width="${W}" height="${h}" fill="${fill}" stroke="#cfe3de" stroke-width="1"/>`;
-    let xr = W; // עמודה ראשונה בצד ימין
-    r.forEach((_, c) => {
+    const header = ri === 0;
+    if (!header) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#ececec" stroke-width="1"/>`;
+    let xr = rightEdge;
+    for (let c = 0; c < cols; c++) {
+      const cellW = colW[c];
+      const raw = shown(r[c], c);
+      const numeric = /^[\d.,%\s-]+$/.test(raw);
+      const alignEnd = c === 0 || !numeric;
+      const hasCoin = coinCols.has(c);
+      const innerShift = hasCoin ? 34 : 0;
+      const x = alignEnd ? xr - innerShift : xr - cellW + PAD / 2 + innerShift;
       wrapped[ri][c].forEach((line, li) => {
-        svg += `<text x="${xr - PAD}" y="${y + 28 + li * LH}" font-family="${FONT}" font-size="${FS}"` +
-          `${ri === 0 ? ' font-weight="bold"' : ''} fill="${ri === 0 ? '#ffffff' : '#1c1c1c'}" text-anchor="end">${esc(line)}</text>`;
+        svg += `<text x="${x}" y="${y + 44 + li * LH}" font-family="${FONT}" font-size="${FS}"` +
+          `${header ? ' font-weight="bold"' : ''} fill="#111111" text-anchor="${alignEnd ? 'end' : 'start'}">${esc(line)}</text>`;
       });
-      xr -= colW[c];
-      if (c < r.length - 1) svg += `<line x1="${xr}" y1="${y}" x2="${xr}" y2="${y + h}" stroke="#cfe3de" stroke-width="1"/>`;
-    });
+      if (hasCoin && !header) {
+        const cx = numeric ? xr - cellW + PAD / 2 : xr - PAD / 2;
+        svg += coin(cx, y + 36);
+      }
+      xr -= cellW;
+    }
+    if (header) svg += `<line x1="18" y1="${y + h}" x2="${W - 18}" y2="${y + h}" stroke="#cfcfcf" stroke-width="2"/>`;
     y += h;
+    if (ri === all.length - 1) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#cfcfcf" stroke-width="2"/>`;
   });
   svg += '</svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();

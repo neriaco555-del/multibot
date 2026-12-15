@@ -692,10 +692,18 @@ export async function handleWallet(ctx) {
     return send(lines.join('\n'));
   }
 
-  if (/^(עשירים|rich|טבלת-מטבעות)$/i.test(cmd)) {
+  if (/^(עשירים|rich|טבלת-מטבעות)(?:\s+(תמונה|image|כתמונה))?$/i.test(cmd)) {
     const s = load();
     const top = Object.entries(s.users).sort((a, b) => (b[1].coins || 0) - (a[1].coins || 0)).slice(0, 10);
     if (!top.length) return send('💰 עוד אין מטבעות לאף אחד — דברו בקבוצה כדי להרוויח!');
+    if (/\s(תמונה|image|כתמונה)$/i.test(cmd)) {
+      try {
+        const { renderTablePng } = await import('./assistant.js');
+        const rows = top.map(([dig, u], i) => [String(i + 1), String(u.name || dig.split('@')[0]), `🪙 ${fmt(u.coins)}`]);
+        const png = await renderTablePng({ title: '', headers: ['#', 'שם', 'מטבעות'], rows });
+        return await sock.sendMessage(jid, { image: png, caption: '🏆 *עשירי הבוט* (כל הקבוצות)' });
+      } catch {}
+    }
     const lines = top.map(([dig, u], i) => {
       const medal = ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
       return `${medal} ${tag(u, u.name || dig)} — ${fmt(u.coins)} 🪙`;

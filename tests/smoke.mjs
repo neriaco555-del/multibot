@@ -245,6 +245,13 @@ await checkAsync('טבלה מודבקת: זיהוי וסידור', async () => {
   assert(smart.parseDelimitedTable('סתם משפט אחד בלי טבלה') === null, 'זוהה false positive');
 });
 
+await checkAsync('טבלה כתמונה: PNG תקין עם עברית ומטבעות', async () => {
+  const { renderTablePng } = await import('../assistant.js');
+  const png = await renderTablePng({ title: '', headers: ['#', 'שם', 'מטבעות'], rows: [['1', 'נתנאל', '🪙 131'], ['2', 'איתן', '🪙 120']] });
+  assert(png && png.length > 3000, 'התמונה לא נוצרה');
+  assert(png.slice(1, 4).toString() === 'PNG', 'לא PNG');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);
