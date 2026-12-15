@@ -71,6 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
+import { agendaAdd, agendaText, agendaDone, agendaClear, addSuggestion, suggestionsText, voteSuggestion, inactiveText } from './club.js';
 import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable, calcExpr, ageInfo, daysUntil, wikiSummary } from './smart.js';
 import { guideText, privateMenu, backupNow, listBackups, restoreBackup, backupTick, summaryCfg, dailySummaryTick, addTempAdmin, tempAdminTick, trackTempAdminGroup, registerJoin, isNewbie, addToAlbum, albumItems, albumCount } from './extras.js';
 import { levelSticker, stickerInfo } from './levels.js';
@@ -462,6 +463,11 @@ const HELP_4 = `🚀 *מדריך מלא (חלק 4: קבוצה מתקדמת)*
 📋 *דוח קבוצה למנהלים* — ${config.BOT_PREFIX}דוח-קבוצה · ${config.BOT_PREFIX}פרופיל-קבוצה
 🪪 *כרטיס חבר* — ${config.BOT_PREFIX}כרטיס @חבר
 🔗 *קישורים שמורים* — ${config.BOT_PREFIX}שמור-קישור <כתובת> · ${config.BOT_PREFIX}קישורים
+
+━━━━━━━━━━━━━━
+🗒️ *סדר יום קבוצתי* — ${config.BOT_PREFIX}סדר-יום הוסף לסגור תשלום · ${config.BOT_PREFIX}סדר-יום סגור 1
+💡 *קופסת הצעות* — ${config.BOT_PREFIX}הצעה רעיון · ${config.BOT_PREFIX}בעד 1 · ${config.BOT_PREFIX}הצעות
+😴 *לא פעילים (מנהלים)* — ${config.BOT_PREFIX}מי-לא-פעיל 30
 
 ━━━━━━━━━━━━━━
 🧠 *זיכרון קבוצתי חכם*
@@ -1763,7 +1769,7 @@ function closestCommand(word) {
   return null;
 }
 
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'סדר-יום', 'הצעה', 'הצעות', 'בעד', 'מי-לא-פעיל', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -4410,6 +4416,71 @@ async function handleChatMessage(sock, botJid, msg) {
             await sock.sendMessage(remoteJid, { text: r.ok ? `ביטלת את ההרשמה. סה״כ ${r.count} נרשמו.` : `😕 ${r.error}` });
             return;
           }
+          {
+            const m = text.match(/^סדר-יום(?:\s+(.+))?$/is);
+            if (m) {
+              const arg = (m[1] || '').trim();
+              if (!arg) {
+                await sock.sendMessage(remoteJid, { text: agendaText(remoteJid) });
+                return;
+              }
+              const sub = arg.match(/^(הוסף|הוספה)\s+([\s\S]+)$/i);
+              if (sub) {
+                const r = agendaAdd(remoteJid, sub[2], msg.key.participant || remoteJid, msg.pushName || '');
+                await sock.sendMessage(remoteJid, { text: r.ok ? `🗒️ נוסף לסדר היום (${r.n} פריטים). לצפייה: ${prefix}סדר-יום` : `😕 ${r.error}` });
+                return;
+              }
+              const done = arg.match(/^סגור\s+(\d{1,2})$/i);
+              if (done) {
+                const it = agendaDone(remoteJid, done[1]);
+                await sock.sendMessage(remoteJid, { text: it ? `✅ סומן כבוצע: ${it.t}` : 'לא מצאתי פריט כזה.' });
+                return;
+              }
+              if (/^(נקה|איפוס)$/i.test(arg)) {
+                if (!(await needAdmin())) return;
+                const n = agendaClear(remoteJid);
+                await sock.sendMessage(remoteJid, { text: `🗒️ סדר היום נוקה (${n} פריטים).` });
+                return;
+              }
+              await sock.sendMessage(remoteJid, { text: `🗒️ שימוש: ${prefix}סדר-יום · ${prefix}סדר-יום הוסף <פריט> · ${prefix}סדר-יום סגור 2` });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(הצעה|הצע|suggest)\s+([\s\S]+)$/is);
+            if (m) {
+              const r = addSuggestion(remoteJid, m[2], msg.key.participant || remoteJid, msg.pushName || '');
+              await sock.sendMessage(remoteJid, {
+                text: r.ok ? `💡 קיבלתי את ההצעה! (${r.n} הצעות עד כה)\nלהצבעה: ${prefix}בעד · לרשימה: ${prefix}הצעות` : `😕 ${r.error}`,
+              });
+              return;
+            }
+          }
+          if (/^(הצעות|suggestions)$/i.test(text)) {
+            await sock.sendMessage(remoteJid, { text: suggestionsText(remoteJid) });
+            return;
+          }
+          {
+            const m = text.match(/^בעד(?:\s+(\d{1,2}))?$/i);
+            if (m) {
+              const r = voteSuggestion(remoteJid, m[1] || 1, msg.key.participant || remoteJid);
+              await sock.sendMessage(remoteJid, {
+                text: r ? `${r.voted ? '👍 הצבעת' : '↩️ הסרת את ההצבעה'} עבור: ${r.item.t} (${r.votes} 👍)` : 'לא מצאתי הצעה כזו.',
+              });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(מי-לא-פעיל|לא-פעילים|inactive)(?:\s+(\d{1,3}))?$/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              const days = Number(m[2] || 30);
+              const meta = await getGroupMeta(sock, remoteJid).catch(() => null);
+              await sock.sendMessage(remoteJid, { text: inactiveText(remoteJid, days, meta?.participants || []) });
+              return;
+            }
+          }
+
           if (/^(שמור-קישור|שמור-לינק|save-link)(?:\s+(.+))?$/is.test(text)) {
             const arg = text.replace(/^(שמור-קישור|שמור-לינק|save-link)\s*/i, '').trim();
             const url = extractUrl(arg) || extractUrl(quotedText || '');

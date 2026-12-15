@@ -116,6 +116,9 @@ export function logMessage(jid, sender, name, text) {
   s.chatLog[jid].push({ sender, name: name || '', text: (text || '').slice(0, 300), time: Date.now() });
   if (s.chatLog[jid].length > 200) s.chatLog[jid] = s.chatLog[jid].slice(-200);
   if (name) gdata(jid).names[sender] = name.slice(0, 40);
+  const gd = gdata(jid);
+  if (!gd.lastSeen || typeof gd.lastSeen !== 'object') gd.lastSeen = {};
+  gd.lastSeen[sender] = Date.now();
   save();
 }
 export function recentChat(jid, n = 60) {

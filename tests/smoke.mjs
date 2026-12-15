@@ -321,6 +321,22 @@ await checkAsync('קישורים שמורים: שמירה, רשימה, מחיק�
   assert(soc.deleteLink(JID, 1), 'המחיקה נכשלה');
 });
 
+await checkAsync('סדר יום והצעות עם הצבעות', async () => {
+  const club = await import('../club.js');
+  gdata(JID).agenda = [];
+  gdata(JID).suggestions = [];
+  assert(club.agendaAdd(JID, 'לסגור תשלום', A, 'נריה').ok, 'הוספה נכשלה');
+  assert(club.agendaText(JID).includes('לסגור תשלום'), 'הרשימה ריקה');
+  assert(club.agendaDone(JID, 1).done === true, 'סימון בוצע נכשל');
+  assert(club.agendaText(JID).includes('✅'), 'אין סימון בוצע');
+  club.addSuggestion(JID, 'להוסיף משחקי בוקר', A, 'נריה');
+  const v = club.voteSuggestion(JID, 1, B);
+  assert(v && v.votes === 2, 'ההצבעה לא נרשמה');
+  assert(club.suggestionsText(JID).includes('2 👍'), 'הספירה לא הוצגה');
+  const inv = club.inactiveText(JID, 30, [{ id: B }, { id: '999@s.whatsapp.net' }]);
+  assert(inv.includes('לא פעילים'), 'דוח לא פעילים לא נבנה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);
