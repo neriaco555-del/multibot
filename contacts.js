@@ -138,7 +138,22 @@ export function searchContacts(query, limit = 5) {
     if (score > 0) scored.push({ c, score });
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map((s) => s.c);
+  if (scored.length || words.length < 2) return scored.slice(0, limit).map((s) => s.c);
+
+  // אין התאמה מלאה לכל המילים — מחזירים את מי שהתאים לחלק מהמילים (הכי קרוב)
+  const partial = [];
+  for (const c of db) {
+    let matched = 0;
+    let score = 0;
+    for (const w of words) {
+      let best = 0;
+      for (const t of c.tokens) best = Math.max(best, tokenScore(t, w));
+      if (best) { matched++; score += best; }
+    }
+    if (matched > 0) partial.push({ c, score: score + matched * 15, matched });
+  }
+  partial.sort((a, b) => b.matched - a.matched || b.score - a.score);
+  return partial.slice(0, limit).map((s) => s.c);
 }
 
 const STOP = new Set([
