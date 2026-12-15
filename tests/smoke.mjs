@@ -184,6 +184,23 @@ await checkAsync('אלבום: שמירה ושליפה', async () => {
   assert(extras.addToAlbum(JID, { buf: Buffer.alloc(0) }).ok === false, 'מדיה ריקה התקבלה');
 });
 
+await checkAsync('טורניר: דירוג בין קבוצות', async () => {
+  const tour = await import('../tournament.js');
+  try { fs.rmSync('tournament.json'); } catch {}
+  const other = '120363888888888888@g.us';
+  gdata(JID).points = { [A]: 50, [B]: 20 };
+  gdata(other).points = { [A]: 10 };
+  tour.ensureWeek();
+  gdata(JID).points[A] = 90;
+  gdata(other).points[A] = 40;
+  const txt = tour.tournamentText(JID);
+  assert(txt.includes('40') && txt.includes('30'), 'הניקוד השבועי לא חושב נכון');
+  assert(txt.includes('אתם'), 'הקבוצה שלי לא מסומנת');
+  assert(tour.groupTable()[0].jid === JID, 'הדירוג שגוי');
+  assert(tour.setTournament(JID, false) === false && tour.tourCfg(JID).on === false, 'כיבוי ההשתתפות לא נשמר');
+  tour.setTournament(JID, true);
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

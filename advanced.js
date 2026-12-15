@@ -49,6 +49,17 @@ export function save() {
   }, 2000);
 }
 
+/** רשימת כל הקבוצות שיש להן נתונים בשמירה. */
+export function groupJids() {
+  return Object.keys(load().groups || {});
+}
+
+/** שם קבוצה ידוע (מהסריקות) או ריק. */
+export function groupSubject(jid) {
+  const s = load();
+  return String((s.knownGroups?.[jid]?.subject) || '');
+}
+
 export function gdata(jid) {
   const s = load();
   if (!s.groups[jid]) {
@@ -73,7 +84,7 @@ export function gdata(jid) {
     antilink: true,       // הסרת קישורים אוטומטית (לא-מנהלים)
     antispam: true,       // אנטי-ספאם קשוח עם מחיקה
     anticurse: true,      // סינון קללות
-    welcome: true,        // הודעת ברוכים הבאים
+    welcome: false,       // הודעת ברוכים הבאים (כבוי כברירת מחדל)
     antiSticker: false,   // הסרת סטיקרים (כבוי כברירת מחדל)
   };
   g.toggles = Object.assign(
@@ -239,6 +250,12 @@ export function addReminder(jid, rem) {
   save();
   return rem;
 }
+/** כל הצ׳אטים שיש להם תזכורות פעילות (לטיק התזכורות). */
+export function allReminderJids() {
+  const s = load();
+  return Object.keys(s.groups || {}).filter((jid) => (s.groups[jid].reminders || []).length);
+}
+
 export function listReminders(jid) {
   return [...(gdata(jid).reminders || [])].sort((a, b) => {
     const ta = a.at || 0, tb = b.at || 0;
@@ -371,6 +388,17 @@ export function parseReminderInput(arg, now = new Date()) {
   let m = raw.match(/^(?:כל\s+יום\s+)?כל\s+שעה(?:\s+|$)([\s\S]*)$/i);
   if (m && m[1].trim()) return { everyHour: true, text: m[1].trim() };
 
+  // שבועי: "כל יום שלישי ב-20:00 ..."
+  m = raw.match(/^(?:כל\s+)?יום\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)\s+(?:ב-?\s*)?(\d{1,2})(?::(\d{2}))?\s+([\s\S]+)$/i);
+  if (m) {
+    const DOW = { 'ראשון': 0, 'שני': 1, 'שלישי': 2, 'רביעי': 3, 'חמישי': 4, 'שישי': 5, 'שבת': 6 };
+    const hh = +m[2];
+    const mm = +(m[3] || 0);
+    if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      return { weeklyDow: DOW[m[1]], weeklyTime: `${pad2(hh)}:${pad2(mm)}`, text: m[4].trim() };
+    }
+  }
+
   // יומית / כל יום / בכל יום + שעה
   m = raw.match(/^(?:יומית|כל\s+יום|בכל\s+יום)\s+([\s\S]+)$/i);
   if (m) {
@@ -412,21 +440,56 @@ export function parseReminderInput(arg, now = new Date()) {
     return { at, text: rtext };
   }
 
-  // משך במילים: חצי שעה / שעה / שעתיים
-  m = raw.match(/^(?:בעוד\s+)?(חצי\s+שעה|שעתיים|שעה)\s+([\s\S]+)$/i);
+  // משך במילים: עוד דקה / חצי שעה / שעתיים / עוד יומיים / עוד שבוע
+  const WORD_DUR = {
+    'רבע שעה': 15, 'חצי שעה': 30, 'שעה': 60, 'שעתיים': 120,
+    'דקה': 1, 'דקותיים': 2, 'יום': 1440, 'יומיים': 2880,
+    'שבוע': 10080, 'שבועיים': 20160, 'חודש': 43200,
+  };
+  m = raw.match(/^(?:בעוד\s+|עוד\s+)?(רבע\s+שעה|חצי\s+שעה|שעתיים|שעה|דקותיים|דקה|יומיים|יום|שבועיים|שבוע|חודש)(?:\s+([\s\S]+))?$/i);
   if (m) {
-    const mins = /שעתיים/.test(m[1]) ? 120 : /חצי/.test(m[1]) ? 30 : 60;
-    return { at: now.getTime() + mins * 60000, text: m[2].trim(), durationMin: mins };
+    const mins = WORD_DUR[m[1].replace(/\s+/g, ' ').trim()];
+    if (mins) {
+      const rtext = (m[2] || '').trim();
+      const at = now.getTime() + mins * 60000;
+      if (!rtext) return { at, text: '', durationMin: mins, needsText: true };
+      return { at, text: rtext, durationMin: mins };
+    }
   }
 
-  // משך: 30 דקות / 2 שעות
-  const dur = raw.match(/^(?:בעוד\s+)?(\d+)\s*(דקות|דקה|דק׳|דק|שעות|שעה|ש׳)?\s*([\s\S]+)$/);
+  // משך במספרים במילים: עוד עשר דקות / בעוד חמש דקות / עוד שעתיים
+  const WORD_DUR_NUM = {
+    'אחת': 1, 'אחד': 1, 'שתיים': 2, 'שתי': 2, 'שניים': 2, 'שלוש': 3, 'שלושה': 3, 'ארבע': 4, 'ארבעה': 4,
+    'חמש': 5, 'חמישה': 5, 'שש': 6, 'שישה': 6, 'שבע': 7, 'שבעה': 7, 'שמונה': 8, 'תשע': 9, 'תשעה': 9,
+    'עשר': 10, 'עשרה': 10, 'חמישה עשר': 15, 'עשרים': 20, 'שלושים': 30,
+  };
+  m = raw.match(/^(?:בעוד\s+|עוד\s+)?(חמישה עשר|עשרים|שלושים|אחת|אחד|שתיים|שתי|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה)\s+(דקות|דקה|שעות|שעה)(?:\s+([\s\S]+))?$/i);
+  if (m) {
+    const n = WORD_DUR_NUM[m[1]];
+    const mins = n * (/שע/.test(m[2]) ? 60 : 1);
+    const rtext = (m[3] || '').trim();
+    const at = now.getTime() + mins * 60000;
+    if (mins >= 1 && mins <= 43200) {
+      if (!rtext) return { at, text: '', durationMin: mins, needsText: true };
+      return { at, text: rtext, durationMin: mins };
+    }
+  }
+
+  // משך: 30 דקות / 2 שעות / עוד 3 ימים
+  const dur = raw.match(/^(?:בעוד\s+|עוד\s+)?(\d+)\s*(דקות|דקה|דק׳|דק|שעות|שעה|ש׳|ימים|יום|שבועות|שבוע|חודשים|חודש)?\s*([\s\S]+)$/);
   if (dur && !DAY_PART_RE.test(raw) && !/(?:בשעה|ב-|\d{1,2}:\d{2})/.test(raw)) {
     let mins = parseInt(dur[1], 10);
-    if (/שע/.test(dur[2] || '')) mins *= 60;
+    const unit = dur[2] || '';
+    if (/שע/.test(unit)) mins *= 60;
+    else if (/ימים|יום/.test(unit)) mins *= 1440;
+    else if (/שבוע/.test(unit)) mins *= 10080;
+    else if (/חודש/.test(unit)) mins *= 43200;
     const rtext = dur[3].trim();
-    if (!rtext) return null;
-    if (mins >= 1 && mins <= 43200) return { at: now.getTime() + mins * 60000, text: rtext, durationMin: mins };
+    if (mins >= 1 && mins <= 43200) {
+      const at = now.getTime() + mins * 60000;
+      if (!rtext) return { at, text: '', durationMin: mins, needsText: true };
+      return { at, text: rtext, durationMin: mins };
+    }
   }
 
   // שעה חופשית: "8 בבוקר", "בשמונה", "מחר ב-8", "18:30"
@@ -444,6 +507,10 @@ export function parseReminderInput(arg, now = new Date()) {
 export function fmtReminderTime(r) {
   if (r.everyHour) return 'כל שעה';
   if (r.daily) return `יומית ${r.daily}`;
+  if (typeof r.weeklyDow === 'number' && r.weeklyTime) {
+    const D = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+    return `כל יום ${D[r.weeklyDow]} ${r.weeklyTime}`;
+  }
   if (r.at) {
     const d = new Date(r.at);
     const hh = String(d.getHours()).padStart(2, '0');
@@ -466,6 +533,10 @@ export function popDueReminders(jid, now = Date.now()) {
       due.push(r); // חד-פעמית — לא נשמרת
     } else if (r.everyHour && r.lastFiredHour !== curHourKey) {
       r.lastFiredHour = curHourKey;
+      due.push(r);
+      keep.push(r);
+    } else if (typeof r.weeklyDow === 'number' && r.weeklyTime && cur.getDay() === r.weeklyDow && curHM >= r.weeklyTime && r.lastFired !== today) {
+      r.lastFired = today;
       due.push(r);
       keep.push(r);
     } else if (r.daily && curHM >= r.daily && r.lastFired !== today) {

@@ -13,7 +13,7 @@ import { W, coinsOf, levelFromPoints } from './wallet.js';
 const execFileP = promisify(execFile);
 const ROOT = fileURLToPath(new URL('./', import.meta.url));
 const BACKUP_DIR = path.join(ROOT, 'backups');
-const BACKUP_FILES = ['bot-store.json', 'wallet.json', 'lid-map.json', 'smartguard.json', 'status-config.json', 'chatgroups.json', 'grouptools.json'];
+const BACKUP_FILES = ['bot-store.json', 'wallet.json', 'lid-map.json', 'smartguard.json', 'status-config.json', 'chatgroups.json', 'grouptools.json', 'tournament.json'];
 const KEEP_BACKUPS = 10;
 
 const dayStr = (d = new Date()) => {
