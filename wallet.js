@@ -78,6 +78,24 @@ export function saveWalletNow() {
 process.on('beforeExit', () => { try { saveWalletNow(); } catch {} });
 
 const digitsOf = (id) => String(id || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+
+let idResolver = null;
+/** ממפה LID/מספר לזהות קנונית אחת — רושם מ-index (lidPnMap + הבעלים) */
+export function setIdentityResolver(fn) {
+  idResolver = typeof fn === 'function' ? fn : null;
+}
+
+/** ספרות הזהות הקנונית של משתמש (PN אם ידוע, אחרת המזהה כפי שהוא) */
+function canonId(id) {
+  const d = digitsOf(id);
+  if (!d || !idResolver) return d;
+  try {
+    const mapped = idResolver(id, d);
+    return mapped ? String(mapped) : d;
+  } catch {
+    return d;
+  }
+}
 const fmt = (n) => Number(n || 0).toLocaleString('he-IL');
 
 function dayStr(d = new Date()) {
@@ -104,7 +122,7 @@ function defaults() {
 
 /** רשומת ארנק של משתמש */
 export function W(userId, name) {
-  const key = digitsOf(userId);
+  const key = canonId(userId);
   if (!key) return null;
   const s = load();
   const w = (s.users[key] = Object.assign(defaults(), s.users[key] || {}));
@@ -211,7 +229,7 @@ export function xpMessage(jid, userId, name) {
   const g = (s.groups[jid] = s.groups[jid] || { week: '', counts: {} });
   const wk = weekStr();
   if (g.week !== wk) { g.week = wk; g.counts = {}; }
-  const dig = digitsOf(userId);
+  const dig = canonId(userId);
   g.counts[dig] = (g.counts[dig] || 0) + 1;
 
   const w = W(userId, name);
@@ -383,7 +401,7 @@ const DUEL_BANK = [
 const LETTERS = ['א', 'ב', 'ג', 'ד'];
 const invites = new Map();
 const duels = new Map();
-const inviteKey = (jid, id) => `${jid}|${digitsOf(id)}`;
+const inviteKey = (jid, id) => `${jid}|${canonId(id)}`;
 
 function makeQuestion() {
   const b = DUEL_BANK[Math.floor(Math.random() * DUEL_BANK.length)];
@@ -399,7 +417,7 @@ function endDuel(jid, winner, reason) {
 
   const a = W(d.p1), b = W(d.p2);
   const pot = d.amount;
-  const isPlayer = winner && [d.p1, d.p2].some((p) => digitsOf(p) === digitsOf(winner));
+  const isPlayer = winner && [d.p1, d.p2].some((p) => canonId(p) === canonId(winner));
   if (isPlayer) {
     const ww = W(winner);
     const fee = Math.round(pot * DUEL_FEE * 2);
@@ -453,7 +471,7 @@ function groupStocks(jid) {
   const s = load();
   const gd = gdata(jid);
   const digs = new Set(Object.keys(s.groups[jid]?.counts || {}));
-  for (const id of Object.keys(gd.points || {})) digs.add(digitsOf(id));
+  for (const id of Object.keys(gd.points || {})) digs.add(canonId(id));
   const list = [...digs].filter(Boolean).map((dig) => {
     const { price, prevClose } = stockMeta(jid, dig);
     const w = s.users[dig];
@@ -495,7 +513,7 @@ function walletText(w, { jid, userId, extra = '' } = {}) {
 export async function handleWallet(ctx) {
   const { sock, msg, jid, prefix = '!', usedPrefix, isGroup } = ctx;
   const sender = ctx.sender || msg?.key?.participant || jid;
-  const senderDig = digitsOf(sender);
+  const senderDig = canonId(sender);
   let text = String(ctx.text || '').trim();
   if (!text) return false;
 
@@ -510,7 +528,7 @@ export async function handleWallet(ctx) {
   /* --- מענה לדו-קרב פעיל (גם בלי !) --- */
   const liveDuel = duels.get(jid);
   if (liveDuel && !usedPrefix) {
-    const isPlayer = [liveDuel.p1, liveDuel.p2].some((p) => digitsOf(p) === senderDig);
+    const isPlayer = [liveDuel.p1, liveDuel.p2].some((p) => canonId(p) === senderDig);
     if (!isPlayer) return false;
     const picked = (/^[1-4]$/.test(text) && +text) || (LETTERS.includes(text) ? LETTERS.indexOf(text) + 1 : 0);
     if (picked) {
@@ -656,7 +674,7 @@ export async function handleWallet(ctx) {
     if (!targetRaw || !amount) return send(`📈 שימוש: ${prefix}קנה-מניה @חבר 100`);
     if (amount < 20) return send('📈 מינימום 20 🪙.');
     if (w.coins < amount) return send(`🪙 אין לך ${fmt(amount)}.`);
-    const dig = digitsOf(targetRaw);
+    const dig = canonId(targetRaw);
     const price = stockPrice(jid, dig);
     const shares = amount / price;
     spend(w, amount);
@@ -759,7 +777,7 @@ export async function handleWallet(ctx) {
     let first = pickMove();
     let second = pickMove();
     for (let i = 0; i < 6 && second === first; i++) second = pickMove();
-    const ownerName = (champ === w ? (w.name || 'אתה') : (tw.name || `@${digitsOf(targetRaw)}`));
+    const ownerName = (champ === w ? (w.name || 'אתה') : (tw.name || `@${canonId(targetRaw)}`));
     const lines = [
       '🥊 *קרב חיות!*',
       `${PET_EMOJI[w.pet.kind] || '🐾'} ${w.pet.name} (רמה ${w.pet.level || 1}) נגד ${PET_EMOJI[tw.pet.kind] || '🐾'} ${tw.pet.name} (רמה ${tw.pet.level || 1})`,
@@ -777,7 +795,7 @@ export async function handleWallet(ctx) {
     const targetRaw = extractTarget(msg);
     const amount = argNum();
     if (!targetRaw) return send(`⚔️ שימוש: ${prefix}דו-קרב @חבר 100\nהחבר עונה *מקבל* או *מסרב*.`);
-    if (digitsOf(targetRaw) === senderDig) return send('⚔️ אי אפשר דו-קרב עם עצמך 🙂');
+    if (canonId(targetRaw) === senderDig) return send('⚔️ אי אפשר דו-קרב עם עצמך 🙂');
     if (amount < 10) return send('⚔️ מינימום 10 🪙.');
     const tw = W(targetRaw);
     if (!tw) return send('⚔️ לא זיהיתי את היריב.');
@@ -785,7 +803,7 @@ export async function handleWallet(ctx) {
     if (tw.coins < amount) return send(`⚔️ ל-${tag(tw)} אין ${fmt(amount)} 🪙.`);
     invites.set(inviteKey(jid, targetRaw), { from: sender, amount, at: Date.now() });
     setTimeout(() => invites.delete(inviteKey(jid, targetRaw)), INVITE_TTL);
-    return send(`⚔️ @${senderDig} מזמין את @${digitsOf(targetRaw)} לדו-קרב טריוויה על *${fmt(amount)} 🪙*!\nלהשלמה: *מקבל* · לדחייה: *מסרב* (2 דקות)`, [sender, targetRaw]);
+    return send(`⚔️ @${senderDig} מזמין את @${canonId(targetRaw)} לדו-קרב טריוויה על *${fmt(amount)} 🪙*!\nלהשלמה: *מקבל* · לדחייה: *מסרב* (2 דקות)`, [sender, targetRaw]);
   }
 
   /* --- 📈 בורסה / מניות --- */
@@ -823,7 +841,7 @@ export async function handleWallet(ctx) {
     const targetRaw = extractTarget(msg);
     const amount = argNum();
     if (!targetRaw || !amount) return send(`📈 שימוש: ${prefix}מכור-מניה @חבר 100`);
-    const dig = digitsOf(targetRaw);
+    const dig = canonId(targetRaw);
     const key = `${jid}|${dig}`;
     const shares = w.holdings?.[key] || 0;
     if (!shares) return send('📈 אין לך מניות כאלה.');
@@ -943,7 +961,7 @@ export async function handleWallet(ctx) {
     const tw = W(targetRaw);
     if (!tw) return send('לא זיהיתי את המשתמש.');
     addCoins(tw, amount);
-    return send(`העברת ${fmt(amount)} 🪙 ל-@${digitsOf(targetRaw)}. יתרה חדשה: ${fmt(tw.coins)} 🪙`, [targetRaw]);
+    return send(`העברת ${fmt(amount)} 🪙 ל-@${canonId(targetRaw)}. יתרה חדשה: ${fmt(tw.coins)} 🪙`, [targetRaw]);
   }
 
   /* --- 🤝 העברה / 🥷 שוד / 🏦 קופה --- */
@@ -951,33 +969,33 @@ export async function handleWallet(ctx) {
     const targetRaw = extractTarget(msg);
     const amount = argNum();
     if (!targetRaw || !amount) return send(`🤝 שימוש: ${prefix}העבר @חבר 100`);
-    if (digitsOf(targetRaw) === senderDig) return send('🤝 אי אפשר להעביר לעצמך.');
+    if (canonId(targetRaw) === senderDig) return send('🤝 אי אפשר להעביר לעצמך.');
     const tw = W(targetRaw);
     if (!tw) return send('🤝 לא זיהיתי את המקבל.');
     if (!spend(w, amount)) return send(`🪙 אין לך ${fmt(amount)} (יש ${fmt(w.coins)}).`);
     addCoins(tw, amount);
-    return send(`🤝 העברת *${fmt(amount)} 🪙* ל-@${digitsOf(targetRaw)}\n🪙 יתרה: ${fmt(w.coins)}`, [targetRaw]);
+    return send(`🤝 העברת *${fmt(amount)} 🪙* ל-@${canonId(targetRaw)}\n🪙 יתרה: ${fmt(w.coins)}`, [targetRaw]);
   }
 
   if (/^(שוד|rob)$/i.test(cmd)) {
     const targetRaw = extractTarget(msg);
     if (!targetRaw) return send(`🥷 שימוש: ${prefix}שוד @חבר`);
-    if (digitsOf(targetRaw) === senderDig) return send('🥷 אי אפשר לשדוד את עצמך.');
+    if (canonId(targetRaw) === senderDig) return send('🥷 אי אפשר לשדוד את עצמך.');
     const now = Date.now();
     if (now - (w.lastRob || 0) < 30 * 60 * 1000) return send('🥷 כבר ניסית שוד לאחרונה — חכה חצי שעה.');
     w.lastRob = now;
     const tw = W(targetRaw);
-    if (!tw || tw.coins < 20) return send(`🥷 ל-@${digitsOf(targetRaw)} אין מה לגנוב 😅`, [targetRaw]);
+    if (!tw || tw.coins < 20) return send(`🥷 ל-@${canonId(targetRaw)} אין מה לגנוב 😅`, [targetRaw]);
     if (Math.random() < 0.45) {
       const loot = Math.max(5, Math.round(tw.coins * (0.1 + Math.random() * 0.2)));
       spend(tw, loot);
       addCoins(w, loot);
-      return send(`🥷 השוד הצליח! *${fmt(loot)} 🪙* מ-@${digitsOf(targetRaw)} 💰`, [targetRaw]);
+      return send(`🥷 השוד הצליח! *${fmt(loot)} 🪙* מ-@${canonId(targetRaw)} 💰`, [targetRaw]);
     }
     const fine = Math.min(w.coins, Math.max(5, Math.round(w.coins * 0.1)));
     spend(w, fine);
     addCoins(tw, fine);
-    return send(`🚨 נתפסת! שילמת *${fmt(fine)} 🪙* פיצוי ל-@${digitsOf(targetRaw)}`, [targetRaw]);
+    return send(`🚨 נתפסת! שילמת *${fmt(fine)} 🪙* פיצוי ל-@${canonId(targetRaw)}`, [targetRaw]);
   }
 
   if (/^(קופה|treasury)$/i.test(cmd)) {

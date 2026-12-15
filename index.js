@@ -69,7 +69,7 @@ import { handleWallet, xpGain, xpMessage } from './wallet.js';
 import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText } from './partygames.js';
 import { locksTick, handleLocks } from './locks.js';
 import { levelSticker, stickerInfo } from './levels.js';
-import { setXpNotifier, XP_PER_LEVEL } from './wallet.js';
+import { setXpNotifier, XP_PER_LEVEL, setIdentityResolver } from './wallet.js';
 import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
@@ -1516,6 +1516,14 @@ const mePending = new Map(); // 📇 חיבור Me ממתין לקוד (remoteJi
 const naLogAt = new Map(); // 🚫 לוג חד-פעמי לקבוצות לא מורשות (לזיהוי קבוצה חסרה)
 const reactAt = new Map(); // 😀 מתי הגיב באימוג'י לאחרונה לכל קבוצה (שלא יציף)
 const lidPnMap = new Map(); // 👀 LID -> ספרות טלפון בינלאומיות (מיפוי מצטבר)
+// 👛 זהות אחת לארנק: LID ומספר טלפון של אותו אדם = אותו חשבון (הבעלים תמיד לפי מספרו)
+try {
+  setIdentityResolver((id, d) => {
+    if (!d) return d;
+    if (d === OWNER_DIGITS || d.endsWith(OWNER_DIGITS.slice(-9))) return OWNER_DIGITS;
+    return lidPnMap.get(d) || lidPnMap.get(`${d}@lid`) || d;
+  });
+} catch {}
 const LIDMAP_PATH = new URL('./lid-map.json', import.meta.url);
 const TEST_GROUP_JID = '120363412673174664@g.us'; // 🧪 ניסוי מולטי בוט — פקודות נעולות רק לכאן
 const BOT_STATUS_PATH = new URL('./bot-status.json', import.meta.url);
