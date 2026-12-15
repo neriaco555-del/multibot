@@ -151,8 +151,12 @@ const server = http.createServer(async (req, res) => {
       const when = l.lastAt || l.at || 0;
       const dt = when ? new Date(when).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const name = l.subject || l.fromName || l.fromJid || '—';
+      const status = l.valid === true ? '✅' : l.valid === false ? '❌' : '⏳';
+      const size = Number(l.size || 0);
       return `<tr><td><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></td>` +
-        `<td>${esc(l.fromName || l.fromJid)}</td><td>${esc(l.sender || '')}</td>` +
+        `<td>${status} ${esc(name)}${size ? ` <span class="muted">(${size})</span>` : ''}</td>` +
+        `<td>${esc(l.sender || '')}</td>` +
         `<td class="muted">${esc(dt)}</td><td class="muted">${Number(l.count || 1)}</td></tr>`;
     }).join('');
     const q = String(url.searchParams.get('q') || '').replace(/[&<>"]/g, '');
@@ -179,7 +183,7 @@ tr:last-child td{border-bottom:0}.muted{color:var(--muted);white-space:nowrap}
 <form method="get" action="/links"><input type="search" name="q" placeholder="חיפוש לפי קישור, קבוצה או שולח" value="${q}">
 <input type="hidden" name="token" value="__TOKEN__"><button type="submit">חיפוש</button></form>
 <div class="bar"><span>${data.total} קישורים · מוצגים ${data.shown}</span><a href="/?token=__TOKEN__">→ חזרה לפאנל</a></div>
-<table><thead><tr><th>קישור</th><th>נשלח בקבוצה</th><th>שולח</th><th>מתי</th><th>נצפה</th></tr></thead>
+<table><thead><tr><th>קישור</th><th>שם הקבוצה</th><th>שולח</th><th>מתי</th><th>נצפה</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="5" class="muted">אין קישורים עדיין</td></tr>'}</tbody></table>
 </div></body></html>`;
     return send(res, 200, html.replaceAll('__TOKEN__', TOKEN), 'text/html');
