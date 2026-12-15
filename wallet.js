@@ -934,6 +934,18 @@ export async function handleWallet(ctx) {
     return send(out);
   }
 
+  /* --- 👑 הענקת מטבעות (בעלים) --- */
+  if (/^(תן-מטבעות|הוסף-מטבעות|grant)$/i.test(cmd)) {
+    if (!ctx.isOwner) return send('רק הבעלים יכול להעניק מטבעות.');
+    const targetRaw = extractTarget(msg);
+    const amount = argNum();
+    if (!targetRaw || !amount) return send(`שימוש: ${prefix}תן-מטבעות @חבר 1000`);
+    const tw = W(targetRaw);
+    if (!tw) return send('לא זיהיתי את המשתמש.');
+    addCoins(tw, amount);
+    return send(`העברת ${fmt(amount)} 🪙 ל-@${digitsOf(targetRaw)}. יתרה חדשה: ${fmt(tw.coins)} 🪙`, [targetRaw]);
+  }
+
   /* --- 🤝 העברה / 🥷 שוד / 🏦 קופה --- */
   if (/^(העבר|שלח-כסף|pay)$/i.test(cmd)) {
     const targetRaw = extractTarget(msg);
