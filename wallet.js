@@ -180,7 +180,14 @@ export function levelFromPoints(p) {
   return 1 + Math.floor(Math.max(0, p) / XP_PER_LEVEL);
 }
 function pointsFor(jid, userId) {
-  return gdata(jid).points?.[userId] || 0;
+  const pts = gdata(jid).points || {};
+  const direct = Number(pts[userId] || 0);
+  const want = canonId(userId);
+  let best = direct;
+  for (const [k, v] of Object.entries(pts)) {
+    if (canonId(k) === want) best = Math.max(best, Number(v) || 0);
+  }
+  return best;
 }
 
 export function xpGain(jid, userId, name, xp = 1) {
