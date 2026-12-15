@@ -435,6 +435,19 @@ await checkAsync('טריוויה: תזכורת זמן', async () => {
   gdata(JID).trivia = null;
 });
 
+await checkAsync('כספת קישורים: איסוף, כפילויות ורשימה', async () => {
+  const lv = await import('../linkvault.js');
+  assert(lv.extractInvites('הצטרפו https://chat.whatsapp.com/TestCode12345 עכשיו').length === 1, 'חילוץ קישור נכשל');
+  const a1 = lv.captureLinks(JID, 'בואו https://chat.whatsapp.com/TestCode12345', 'נריה', A);
+  assert(a1 >= 1, 'הקישור לא נשמר');
+  const before = lv.linksCount();
+  lv.captureLinks(JID, 'שוב chat.whatsapp.com/TestCode12345', 'דנה', B);
+  assert(lv.linksCount() === before, 'כפילות נוצרה');
+  const list = lv.listLinks({ q: 'TestCode12345' });
+  assert(list.total >= 1 && list.links[0].code === 'TestCode12345', 'הרשימה לא כוללת את הקישור');
+  assert(list.links[0].count >= 2, 'הספירה לא עלתה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

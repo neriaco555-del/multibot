@@ -71,6 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
+import { captureLinks, backfillFromStore as backfillLinks, listLinks, linksCount } from './linkvault.js';
 import { searchContacts, matchMention, contactCard, listContacts, findByNumber, contactsCount, saveGroupJid, savedGroupJid } from './contacts.js';
 import { agendaAdd, agendaText, agendaDone, agendaClear, addSuggestion, suggestionsText, voteSuggestion, inactiveText, pickMembers } from './club.js';
 import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable, calcExpr, ageInfo, daysUntil, wikiSummary } from './smart.js';
@@ -2450,6 +2451,13 @@ async function schedulerTick() {
     refreshLiveGroups(sock).catch(() => {});
     dealsTick(sock).catch((e) => console.warn('deals tick:', (e?.message || '').slice(0, 120)));
     maybeUpdateYtDlp().catch(() => {});
+    if (!globalThis.__linksBackfilled) {
+      globalThis.__linksBackfilled = true;
+      try {
+        const r = backfillLinks();
+        if (r.found) console.log(`🔗 כספת קישורים: נוספו ${r.found} קישורים מההיסטוריה (${r.total} סה״כ)`);
+      } catch {}
+    }
     if (!globalThis.__contactsResolved) {
       globalThis.__contactsResolved = true;
       resolveContactsGroup(sock).catch(() => {});
@@ -3766,6 +3774,16 @@ async function handleChatMessage(sock, botJid, msg) {
         }
         const remoteJid = msg.key.remoteJid;
         const isGroup = remoteJid.endsWith('@g.us');
+        // 🔗 כספת קישורים — קולט קישורי הזמנה מכל קבוצה, גם אם הבוט מושתק/לא פעיל שם
+        if (isGroup) {
+          try {
+            const _capText = getTextMessage(msg);
+            if (_capText && /chat\.whatsapp\.com\//i.test(_capText)) {
+              const added = captureLinks(remoteJid, _capText, msg.pushName || '', msg.key.participant || remoteJid);
+              if (added) console.log(`🔗 נשמרו ${added} קישורי קבוצה חדשים (${linksCount()} סה״כ)`);
+            }
+          } catch {}
+        }
         if (isGroup && isShortsGroup(remoteJid)) return; // 📺 קבוצת שורטים — לא מגיב לכלום
         if (/@(s\.whatsapp\.net|lid)$/.test(remoteJid) && !msg.key.fromMe && !isOwnerMsg(msg, remoteJid)) return; // 🔇 פרטי — לא מגיב (למעט הבעלים)
         // 📣 פרסום מהבעלים בפרטי (טקסט/תמונה/סרטון/מסמך) לכל קבוצות היעד

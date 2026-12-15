@@ -138,6 +138,61 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { ok: false, error: 'no qr' });
     }
   }
+  if (url.pathname === '/links') {
+    if (!auth(req, url)) return send(res, 401, 'nope');
+    let data = { total: 0, shown: 0, links: [] };
+    try {
+      const v = await import('./linkvault.js');
+      data = v.listLinks({ q: url.searchParams.get('q') || '', limit: 1000 });
+    } catch (e) {
+      console.warn('links page:', String(e?.message || e).slice(0, 120));
+    }
+    const rows = data.links.map((l) => {
+      const when = l.lastAt || l.at || 0;
+      const dt = when ? new Date(when).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      return `<tr><td><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></td>` +
+        `<td>${esc(l.fromName || l.fromJid)}</td><td>${esc(l.sender || '')}</td>` +
+        `<td class="muted">${esc(dt)}</td><td class="muted">${Number(l.count || 1)}</td></tr>`;
+    }).join('');
+    const q = String(url.searchParams.get('q') || '').replace(/[&<>"]/g, '');
+    const html = `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>קישורים — ניהול הבוט</title>
+<style>
+:root{--bg:#0b141a;--panel:#111b21;--head:#202c33;--line:#222d34;--green:#00a884;--text:#e9edef;--muted:#8696a0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--muted);font-size:13px;margin-bottom:14px}
+form{display:flex;gap:8px;margin-bottom:14px}
+input[type=search]{flex:1;background:var(--head);border:0;border-radius:10px;padding:10px 14px;color:var(--text);outline:none}
+button{background:var(--green);border:0;border-radius:10px;padding:10px 18px;color:#04231c;font-weight:600;cursor:pointer}
+a{color:#53bdeb;text-decoration:none;word-break:break-all}
+table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:12px;overflow:hidden}
+th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+th{background:var(--head);font-weight:600;color:#cfe9e2}
+tr:last-child td{border-bottom:0}.muted{color:var(--muted);white-space:nowrap}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:var(--muted);font-size:13px}
+</style></head><body><div class="wrap">
+<h1>🔗 קישורי קבוצות WhatsApp</h1>
+<div class="sub">כל קישורי ההזמנה שנאספו מכל הקבוצות שהבוט נמצא בהן — גם כאלה שנשלחו כשהבוט היה מושתק.</div>
+<form method="get" action="/links"><input type="search" name="q" placeholder="חיפוש לפי קישור, קבוצה או שולח" value="${q}">
+<input type="hidden" name="token" value="__TOKEN__"><button type="submit">חיפוש</button></form>
+<div class="bar"><span>${data.total} קישורים · מוצגים ${data.shown}</span><a href="/?token=__TOKEN__">→ חזרה לפאנל</a></div>
+<table><thead><tr><th>קישור</th><th>נשלח בקבוצה</th><th>שולח</th><th>מתי</th><th>נצפה</th></tr></thead>
+<tbody>${rows || '<tr><td colspan="5" class="muted">אין קישורים עדיין</td></tr>'}</tbody></table>
+</div></body></html>`;
+    return send(res, 200, html.replaceAll('__TOKEN__', TOKEN), 'text/html');
+  }
+  if (url.pathname === '/api/links') {
+    if (!auth(req, url)) return send(res, 401, { ok: false });
+    try {
+      const v = await import('./linkvault.js');
+      return send(res, 200, { ok: true, ...v.listLinks({ q: url.searchParams.get('q') || '', limit: 1000 }) });
+    } catch (e) {
+      return send(res, 200, { ok: false, error: String((e && e.message) || e).slice(0, 120) });
+    }
+  }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { ok: false });
   if (!auth(req, url)) return send(res, 401, { ok: false, error: 'auth' });
 
