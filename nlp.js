@@ -365,7 +365,7 @@ export function normalizeNaturalCommand(input) {
 
 /* ---------- 🤖 ניתוב AI: טקסט חופשי → פקודה קנונית ---------- */
 
-import { chatAI, PERSONA, CREATOR_Q, CREATOR_LINE } from './ai-chat.js';
+import { chatAI, humanizeChat, PERSONA, PERSONA_SHORT, CREATOR_Q, CREATOR_LINE } from './ai-chat.js';
 import { enrichWithSearch } from './web-search.js';
 
 // מילים ראשונות של פקודות קיימות — עליהן לא מפעילים AI (כולל כל פקודות המנהלים!)
@@ -512,7 +512,7 @@ function normHistory(ctx) {
       }
     }
   }
-  return out.slice(-10);
+  return out.slice(-6);
 }
 
 /** בונה את פרומפט הרוטר: הקשר + ההודעה הנוכחית (בלי קיצוץ!) */
@@ -545,7 +545,7 @@ export async function aiUnderstand(input, ctx = {}) {
       json: true,
       quality: 'fast',
       temperature: 0,
-      maxTokens: 400,
+      maxTokens: 120,
       maxPrompt: 8000,
     });
     const m = String(text || '').match(/\{[\s\S]*?\}/);
@@ -602,12 +602,17 @@ export async function aiChat(input, ctx = {}) {
     `הודעה: ${q}`,
   ].join('\n\n');
   let system = ctx.persona
-    ? `${PERSONA}\n\nסגנון דיבור שהוגדר לקבוצה הזו (חובה להשתמש בו): ${ctx.persona}`
-    : PERSONA;
+    ? `${PERSONA_SHORT}\n\nסגנון דיבור שהוגדר לקבוצה הזו (חובה להשתמש בו): ${ctx.persona}`
+    : PERSONA_SHORT;
   if (ctx.extraSystem) system += `\n\n${ctx.extraSystem}`;
   try {
-    const { text } = await chatAI(prompt, hist, { system, quality: 'smart', maxTokens: 1200 });
-    return cleanReply(text);
+    const { text } = await chatAI(prompt, hist, { system, quality: ctx.quality || 'smart', maxTokens: ctx.maxTokens || 900 });
+    const out = cleanReply(text);
+    if (out) return out;
+    // ניסיון שני קצר — מכסות 429 של הספקים מתאפסות בתוך שנייה
+    await new Promise((r) => setTimeout(r, 1200));
+    const retry = await chatAI(prompt, hist, { system, quality: 'fast', maxTokens: Math.min(700, ctx.maxTokens || 700) });
+    return cleanReply(retry.text);
   } catch {
     return '';
   }
@@ -615,26 +620,12 @@ export async function aiChat(input, ctx = {}) {
 
 /** ניקוי תשובה — מסיר מיתוג מכני וממיר **מודגש** לבולט של וואטסאפ */
 export function cleanReply(text) {
-  let t = String(text || '').trim();
+  let t = humanizeChat(String(text || ''));
   if (!t) return '';
   t = t.replace(/^\s*(מולטי|בוט|AI|assistant|עוזר)\s*[:\-—]\s*/i, '');
   t = t.replace(/\*\*(.+?)\*\*/gs, '*$1*');
   t = t.replace(/^#{1,6}\s*/gm, '');
   t = t.replace(/\n{3,}/g, '\n\n');
-  // ❗️ חובה: לפחות אימוג'י אחד בכל תשובה
-  if (!/^[^\p{L}\p{N}\s-]*[\p{Emoji}\s]+[^*<>#]/gu.test(t)) {
-    // התאמה לקטגוריות אימוג'ים
-    if (/תודה|עזרה|יכול לעזור|עזר/iu.test(t)) t = '☕️ ' + t;
-    else if (/שמחה|חמוד|יופי|נהדר|מצוין|נפלא|מעולה/iu.test(t)) t = '🎉 ' + t;
-    else if (/הצלחה|בראבו|כל הכבוד|וואו/iu.test(t)) t = '🎯 ' + t;
-    else if (/אימוג'י|סמיילי|פנים/iu.test(t)) t = '😊 ' + t;
-    else if (/שאלה|איך/iu.test(t)) t = '🤔 ' + t;
-    else if (/התחלה מחדש|עוזר|מוכן/iu.test(t)) t = '🔄 ' + t;
-    else if (/רעיון|רעיונות|חדש/iu.test(t)) t = '💡 ' + t;
-    else if (/כמובן|בטח|בסדר/iu.test(t)) t = '☀️ ' + t;
-    else t = '😊 ' + t; // ברירת מחדל
-  }
-
   return t.trim().slice(0, 1800);
 }
 

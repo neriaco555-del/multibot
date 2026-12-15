@@ -1745,10 +1745,10 @@ function getQuotedMessage(msg) {
 const aiBusyAt = new Map();
 async function noteAiBusy(sock, jid) {
   const last = aiBusyAt.get(jid) || 0;
-  if (Date.now() - last < 60000) return;
+  if (Date.now() - last < 90000) return;
   aiBusyAt.set(jid, Date.now());
   try {
-    await sock.sendMessage(jid, { text: '👍 אני יכול לעזור עם זה — שאלו אותי שוב ואענה.' });
+    await sock.sendMessage(jid, { text: 'לא הצלחתי לענות עכשיו. תנסה שוב בעוד רגע.' });
   } catch {}
 }
 
@@ -6055,6 +6055,29 @@ async function handleChatMessage(sock, botJid, msg) {
                   role === 'admin' || role === 'superadmin'
                     ? '✅ אני מנהל — `!נעל` ו-`!פתח` אמורים לעבוד.'
                     : '⚠️ אני *לא* מנהל בקבוצה — קדמו אותי למנהל כדי שאוכל לנעול ולפתוח.',
+                ].join('\n'),
+              });
+              return;
+            }
+          }
+
+          // 🧠 בדיקת מנוע ה-AI — איזה ספק ענה, כמה מהר ומי בקפיאה
+          {
+            const m = text.match(/^(בדיקת-ai|בדיקת-מנוע|ai-check|מנוע-בדיקה)\s*$/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              const t0 = Date.now();
+              const r = await chatAI('ענה במילה אחת: עובד').catch(() => null);
+              const ms = Date.now() - t0;
+              const { providerCooldown } = await import('./ai-chat.js');
+              const labels = ['OpenAI', 'OpenRouter', 'Cerebras', 'Mistral', 'Groq', 'Gemini', 'Pollinations'];
+              const cooling = labels.filter((l) => providerCooldown(l) > 0)
+                .map((l) => `${l} (${Math.ceil(providerCooldown(l) / 60000)} דק׳)`);
+              await sock.sendMessage(remoteJid, {
+                text: [
+                  '🧠 *בדיקת מנוע*',
+                  r && r.text ? `✅ ספק שענה: ${r.provider} · ${ms}ms` : `❌ לא הצלחתי לקבל תשובה (${ms}ms)`,
+                  cooling.length ? `⏸️ בקפיאה: ${cooling.join(', ')}` : '🟢 כל הספקים זמינים',
                 ].join('\n'),
               });
               return;

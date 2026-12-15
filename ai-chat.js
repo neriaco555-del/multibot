@@ -411,7 +411,7 @@ export async function chatAI(prompt, history = [], opts = {}) {
 async function chatAIRaw(prompt, history = [], opts = {}) {
   const maxPrompt = opts.maxPrompt ?? 12000;
   const clean = (prompt || '').toString().trim().slice(0, maxPrompt);
-  if (!clean) return { text: 'שלח לי שאלה או בקשה 😊', provider: 'none' };
+  if (!clean) return { text: 'מה רצית לשאול?', provider: 'none' };
   if (!opts.json && clean.length <= 80 && CREATOR_Q.test(clean)) return { text: CREATOR_LINE, provider: 'creator' };
 
   const system = (opts.system || PERSONA_SHORT).toString().slice(0, 2500);
@@ -420,13 +420,6 @@ async function chatAIRaw(prompt, history = [], opts = {}) {
   const maxTokens = opts.maxTokens ?? (smart ? 1400 : 900);
   const errors = [];
 
-  if (config.OPENAI_API_KEY) {
-    try {
-      return await chatOpenAI(clean, hist, { ...opts, maxTokens }, system);
-    } catch (e) {
-      errors.push(`OpenAI: ${e.message}`);
-    }
-  }
   const extraProviders = [
     config.OPENROUTER_API_KEY && {
       url: 'https://openrouter.ai/api/v1/chat/completions',
@@ -447,41 +440,72 @@ async function chatAIRaw(prompt, history = [], opts = {}) {
       label: 'Mistral',
     },
   ].filter(Boolean);
-  for (const p of extraProviders) {
-    try {
-      return await chatOpenAICompat(p, clean, hist, maxTokens, opts, system);
-    } catch (e) {
-      errors.push(`${p.label}: ${e.message}`);
-    }
-  }
+
+  const chain = [];
+  if (config.OPENAI_API_KEY) chain.push(['OpenAI', () => chatOpenAI(clean, hist, { ...opts, maxTokens }, system)]);
+  for (const p of extraProviders) chain.push([p.label, () => chatOpenAICompat(p, clean, hist, maxTokens, opts, system)]);
   if (config.GROQ_API_KEY) {
-    try {
+    chain.push(['Groq', () => {
       const models = smart ? GROQ_SMART_MODELS() : GROQ_FAST_MODELS();
       const o = { ...opts, maxTokens };
       if (smart && !o.reasoning) o.reasoning = 'low';
-      return await chatGroq(clean, hist, models, maxTokens, o, system);
-    } catch (e) {
-      errors.push(`Groq: ${e.message}`);
-    }
+      return chatGroq(clean, hist, models, maxTokens, o, system);
+    }]);
   }
   if (config.GEMINI_API_KEY) {
-    try {
-      const models = smart ? GEMINI_MODELS() : GEMINI_FAST_MODELS();
-      return await chatGemini(clean, hist, maxTokens, opts, system, models);
-    } catch (e) {
-      errors.push(`Gemini: ${e.message}`);
-    }
+    chain.push(['Gemini', () => chatGemini(clean, hist, maxTokens, opts, system, smart ? GEMINI_MODELS() : GEMINI_FAST_MODELS())]);
   }
-  // תמיד יש fallback חינמי
-  try {
-    return await chatPollinations(clean, hist, { ...opts, maxTokens }, system);
-  } catch (e) {
-    errors.push(`Pollinations: ${e.message}`);
+  chain.push(['Pollinations', () => chatPollinations(clean, hist, { ...opts, maxTokens }, system)]);
+
+  for (const [label, run] of chain) {
+    const res = await tryProvider(label, run, errors);
+    if (res) return res;
   }
 
-  // כשל מלא: שותקים (בלי הודעת שגיאה לצ'אט) ורק רושמים בלוג
   console.warn('AI failed:', errors.join(' | ').slice(0, 300));
   return { text: '', provider: 'error' };
+}
+
+/* ================= ⏸️ בריאות הספקים ================= */
+
+const AI_COOLDOWN = new Map();
+
+export function providerCooldown(label) {
+  return Math.max(0, (AI_COOLDOWN.get(label) || 0) - Date.now());
+}
+
+function aiCooldown(label, err) {
+  const msg = String(err?.message || err || '');
+  let ms = 0;
+  if (/429|rate ?limit|too many|quota/i.test(msg)) ms = 5 * 60 * 1000;
+  else if (/40[123]|unauthorized|invalid .*key|forbidden|402/i.test(msg)) ms = 30 * 60 * 1000;
+  else if (/empty|timeout|abort|ECONN|fetch failed|network|socket/i.test(msg)) ms = 90 * 1000;
+  if (ms) {
+    AI_COOLDOWN.set(label, Date.now() + ms);
+    console.log(`⏸️ ${label} הושבת ל-${Math.round(ms / 60000)} דק׳: ${msg.slice(0, 70)}`);
+  }
+}
+
+async function tryProvider(label, run, errors) {
+  if ((AI_COOLDOWN.get(label) || 0) > Date.now()) {
+    errors.push(`${label}: בהמתנה`);
+    return null;
+  }
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await run();
+      if (res && typeof res.text === 'string' && res.text.trim()) return res;
+      throw new Error(`${label} empty`);
+    } catch (e) {
+      if (attempt === 2) {
+        aiCooldown(label, e);
+        errors.push(`${label}: ${e.message}`);
+        return null;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  return null;
 }
 
 /**
