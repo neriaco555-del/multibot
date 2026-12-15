@@ -217,7 +217,7 @@ export async function renderTablePng({ title, headers, rows }) {
   const H = titleH + rowH.reduce((a, b) => a + b, 0) + 8;
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
-  svg += `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="18" ry="18" fill="#ffffff" stroke="#d9d9d9" stroke-width="2"/>`;
+  svg += `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="18" ry="18" fill="#ffffff" stroke="#bdbdbd" stroke-width="2.5"/>`;
   if (title) {
     svg += `<text x="${W / 2}" y="50" font-family="${FONT}" font-size="31" font-weight="bold" fill="#111111" text-anchor="middle">${esc(title)}</text>`;
   }
@@ -229,7 +229,7 @@ export async function renderTablePng({ title, headers, rows }) {
   all.forEach((r, ri) => {
     const h = rowH[ri];
     const header = ri === 0;
-    if (!header) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#ececec" stroke-width="1"/>`;
+    if (!header) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#d0d0d0" stroke-width="1.6"/>`;
     let xr = rightEdge;
     for (let c = 0; c < cols; c++) {
       const cellW = colW[c];
@@ -249,16 +249,16 @@ export async function renderTablePng({ title, headers, rows }) {
       }
       xr -= cellW;
     }
-    if (header) svg += `<line x1="18" y1="${y + h}" x2="${W - 18}" y2="${y + h}" stroke="#cfcfcf" stroke-width="2"/>`;
+    if (header) svg += `<line x1="18" y1="${y + h}" x2="${W - 18}" y2="${y + h}" stroke="#b5b5b5" stroke-width="2.4"/>`;
     y += h;
-    if (ri === all.length - 1) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#cfcfcf" stroke-width="2"/>`;
+    if (ri === all.length - 1) svg += `<line x1="18" y1="${y}" x2="${W - 18}" y2="${y}" stroke="#b5b5b5" stroke-width="2.4"/>`;
   });
   // קווי הפרדה אנכיים בין כל העמודות — מלמעלה למטה
   const tableBottom = y;
   let bx = rightEdge;
   for (let c = 0; c < cols - 1; c++) {
     bx -= colW[c];
-    svg += `<line x1="${bx}" y1="${titleH + 8}" x2="${bx}" y2="${tableBottom - 8}" stroke="#ececec" stroke-width="1"/>`;
+    svg += `<line x1="${bx}" y1="${titleH + 8}" x2="${bx}" y2="${tableBottom - 8}" stroke="#d0d0d0" stroke-width="1.6"/>`;
   }
   svg += '</svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();
