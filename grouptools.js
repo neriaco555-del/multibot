@@ -121,6 +121,8 @@ async function say(sock, jid, text, extra = {}) {
   }
 }
 
+const groupSubjectFallback = (jid) => String(jid).split('@')[0];
+
 /* ---------- 💰 קופה והוצאות ---------- */
 
 function kupaReport(x, gd) {
@@ -855,6 +857,58 @@ export async function handleGroupTools(ctx) {
       } catch {
         await say(sock, jid, '😢 לא הצלחתי להכין כרטיסיות כרגע.');
       }
+      return true;
+    }
+  }
+
+  /* 🏷️ פרופיל הקבוצה */
+  {
+    if (/^(פרופיל-קבוצה|מידע-קבוצה|group-info)$/i.test(text)) {
+      const meta = await sock.groupMetadata(jid).catch(() => null);
+      const parts = meta?.participants || [];
+      const admins = parts.filter((x2) => x2.admin).length;
+      const created = meta?.creation ? new Date(meta.creation * 1000).toLocaleDateString('he-IL') : '—';
+      const toggles = gd.toggles || {};
+      const on = (v) => (v ? '✅' : '⬜');
+      const lines = [
+        `🏷️ *${meta?.subject || groupSubjectFallback(jid)}*`,
+        meta?.desc ? `📝 ${String(meta.desc).slice(0, 200)}` : '',
+        '',
+        `👥 ${parts.length || '—'} חברים · 👑 ${admins || '—'} מנהלים · 📅 נוצרה ${created}`,
+        '',
+        '*הגנות:*',
+        `${on(toggles.antilink)} אנטי-קישורים · ${on(toggles.anticurse)} אנטי-קללות · ${on(toggles.antispam)} אנטי-ספאם`,
+        `${on(toggles.welcome)} ברוכים-הבאים · ${on(toggles.joinBonus)} מענק הצטרפות · ${on(gd.locks?.night?.on)} נעילת לילה`,
+        '',
+        `⚠️ מוזהרים: ${Object.keys(gd.warns || {}).length} · 🔇 מושתקים: ${(gd.muted || []).length}`,
+        `💡 ${P}מדריך-ניהול לכל הפקודות`,
+      ].filter(Boolean);
+      await say(sock, jid, lines.join('\n'));
+      return true;
+    }
+  }
+
+  /* 🪪 כרטיס חבר */
+  {
+    const m = text.match(/^(כרטיס|כרטיס-חבר|member-card)(?:\s+(.+))?$/is);
+    if (m) {
+      const target = mentionsOf(msg)[0] || repliedSender(msg) || sender;
+      const { W } = await import('./wallet.js');
+      const w = W(target, gd.names[target] || '');
+      const nm = nameOf(target, gd);
+      const pts = Number(gd.points?.[target] || 0);
+      const warns = Array.isArray(gd.warns?.[target]) ? gd.warns[target].length : 0;
+      const joined = gd.joinedAt?.[target] ? new Date(gd.joinedAt[target]).toLocaleDateString('he-IL') : '—';
+      const lines = [
+        `🪪 *${nm}*`,
+        '',
+        `🪙 מטבעות: ${Number(w?.coins || 0).toLocaleString('he-IL')}`,
+        `⭐ נקודות פעילות: ${pts.toLocaleString('he-IL')}`,
+        `🏅 הישגים: ${(w?.achievements || []).length ? w.achievements.slice(0, 5).join(', ') : '—'}`,
+        `⚠️ אזהרות: ${warns}`,
+        `📅 בקבוצה מאז: ${joined}`,
+      ];
+      await say(sock, jid, lines.join('\n'));
       return true;
     }
   }

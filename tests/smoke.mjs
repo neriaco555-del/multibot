@@ -298,6 +298,19 @@ await checkAsync('עזרים: חשבון, גיל, ספירה לאחור', async 
   assert(d && d.diff >= 0 && d.diff <= 366, 'ספירה לאחור שגויה');
 });
 
+await checkAsync('כרטיס חבר ופרופיל קבוצה', async () => {
+  const gt = await import('../grouptools.js');
+  const out3 = [];
+  const sock4 = { sendMessage: async (j, m) => { out3.push(m.text || ''); }, groupMetadata: async () => ({ subject: 'קבוצת בדיקה', participants: [{ id: A, admin: 'admin' }, { id: B }], creation: 1700000000 }) };
+  gdata(JID).names = { ...(gdata(JID).names || {}), [B]: 'דנה' };
+  gdata(JID).points = { ...(gdata(JID).points || {}), [B]: 42 };
+  const ctx4 = (t) => ({ sock: sock4, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t, contextInfo: { mentionedJid: [B] } } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, isAdmin: true, isOwner: false });
+  await gt.handleGroupTools(ctx4('כרטיס'));
+  assert(String(out3.at(-1)).includes('דנה'), 'הכרטיס לא הוצג');
+  await gt.handleGroupTools(ctx4('פרופיל-קבוצה'));
+  assert(String(out3.at(-1)).includes('קבוצת בדיקה') && String(out3.at(-1)).includes('מנהלים'), 'פרופיל הקבוצה לא נבנה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);
