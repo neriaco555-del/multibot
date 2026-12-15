@@ -158,6 +158,32 @@ await checkAsync('גיבוי: יצירה וקיים בקובץ', async () => {
   assert(extras.listBackups().some((b) => b.file === r.file), 'הגיבוי לא ברשימה');
 });
 
+await checkAsync('קופה משותפת: יעד, הפקדה, השגה', async () => {
+  const gt = await import('../grouptools.js');
+  wallet.W(A).coins = 500;
+  wallet.W(B).coins = 500;
+  const ctx = (who, t) => ({ sock, msg: { key: { participant: who, remoteJid: JID }, message: { extendedTextMessage: { text: t } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: who, isAdmin: true, isOwner: false, groupMeta: {} });
+  try { fs.rmSync('grouptools.json'); } catch {}
+  await gt.handleGroupTools(ctx(A, 'קופה-יעד 100 מתנה לדנה'));
+  await gt.handleGroupTools(ctx(A, 'הפקד 60'));
+  assert(!wallet.W(A).coins || wallet.coinsOf(A) === 440, 'ההפקדה לא חויב');
+  await gt.handleGroupTools(ctx(B, 'הפקד 50'));
+  await new Promise((r) => setTimeout(r, 1000));
+  const stored = JSON.parse(fs.readFileSync('grouptools.json', 'utf-8'));
+  assert(stored.groups[JID].goal.done === true, 'היעד לא נסגר בהשגה');
+  const total = wallet.coinsOf(A) + wallet.coinsOf(B);
+  assert(total === 890, `העודף לא הוחזר במלואו (סה״כ ${total}, ציפינו 890)`);
+});
+
+await checkAsync('אלבום: שמירה ושליפה', async () => {
+  const buf = Buffer.from('x'.repeat(5000));
+  const add = extras.addToAlbum(JID, { by: A, name: 'בודק', buf, mimetype: 'image/jpeg', caption: 'בדיקה' });
+  assert(add.ok && add.count >= 1, 'השמירה נכשלה');
+  const items = extras.albumItems(JID, 5);
+  assert(items.length >= 1 && fs.statSync(items.at(-1).full).size === 5000, 'השליפה נכשלה');
+  assert(extras.addToAlbum(JID, { buf: Buffer.alloc(0) }).ok === false, 'מדיה ריקה התקבלה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

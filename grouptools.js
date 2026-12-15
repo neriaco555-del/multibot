@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import { gdata, addReminder, recentChat } from './advanced.js';
 import { chatAI } from './ai-chat.js';
 import { config } from './config.js';
+import { W, coinsOf, spend, saveWalletNow } from './wallet.js';
 
 const DB = new URL('./grouptools.json', import.meta.url);
 
@@ -138,7 +139,21 @@ function kupaReport(x, gd) {
     net.set(k, cur);
   }
   const lines = [];
-  if (!x.expenses.length && !net.size) {
+  if (x.goal && x.goal.amount > 0) {
+    const deposits = Array.isArray(x.deposits) ? x.deposits : [];
+    const got = deposits.reduce((a, d) => a + d.amount, 0);
+    const pct = Math.min(100, Math.round((got / x.goal.amount) * 100));
+    const filled = Math.round(pct / 10);
+    lines.push(`🎯 *${x.goal.what || 'קופה משותפת'}* — ${fmt(got)} מתוך ${fmt(x.goal.amount)}`);
+    lines.push(`${'█'.repeat(filled)}${'░'.repeat(10 - filled)} ${pct}%`);
+    const byWho = {};
+    for (const d of deposits) byWho[d.by] = (byWho[d.by] || 0) + d.amount;
+    const tops = Object.entries(byWho).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    for (const [jid, amt] of tops) lines.push(`• ${nameOf(jid, gd)} — ${fmt(amt)}`);
+    if (pct < 100) lines.push(`להפקדה: ${config.BOT_PREFIX}הפקד 50`);
+    lines.push('');
+  }
+  if (!x.expenses.length && !net.size && !x.goal) {
     return `💰 *קופה הקבוצה* — ריקה בינתיים.\nרשום הוצאה: ${config.BOT_PREFIX}הוצאה 120 דלק\nורישום חוב: ${config.BOT_PREFIX}חוב @דני 50`;
   }
   if (x.expenses.length) {
@@ -411,6 +426,93 @@ export async function handleGroupTools(ctx) {
     }
     if (/^(קופה|הוצאות)$/i.test(text)) {
       await say(sock, jid, kupaReport(x, gd));
+      return true;
+    }
+    const goalM = text.match(/^קופה-יעד\s+(.+)$/is);
+    if (goalM) {
+      if (!isAdmin) {
+        await say(sock, jid, '⛔ פתיחת קופה ליעד — למנהלים בלבד.');
+        return true;
+      }
+      const amount = parseAmount(goalM[1]);
+      const what = goalM[1].replace(/^[\d.,]+\s*/, '').trim().slice(0, 80);
+      if (!amount || amount < 10) {
+        await say(sock, jid, `🎯 כתוב: ${P}קופה-יעד 300 מתנה לדני`);
+        return true;
+      }
+      x.goal = { amount, what: what || 'קופה משותפת', at: Date.now() };
+      x.deposits = [];
+      save();
+      await say(sock, jid, `🎯 פתחתי קופה: *${x.goal.what}*\nיעד: ${fmt(amount)}\nלהפקדה: ${P}הפקד 50 (מהארנק שלך)`);
+      return true;
+    }
+    const depM = text.match(/^(?:הפקד|הפקדה)\s+([\d.,]+)$/i);
+    if (depM) {
+      if (!x.goal) {
+        await say(sock, jid, `אין קופה פעילה כרגע. פתיחת קופה: ${P}קופה-יעד 300 מתנה`);
+        return true;
+      }
+      const amount = parseAmount(depM[1]);
+      if (!amount || amount < 1) {
+        await say(sock, jid, `💰 כתוב: ${P}הפקד 50`);
+        return true;
+      }
+      const w = W(sender);
+      if (!spend(w, amount)) {
+        await say(sock, jid, `😕 אין לך מספיק מטבעות. יש לך ${fmt(coinsOf(sender))} 🪙`);
+        return true;
+      }
+      x.deposits = Array.isArray(x.deposits) ? x.deposits : [];
+      x.deposits.push({ at: Date.now(), by: sender, amount });
+      x.expenses.push({ at: Date.now(), by: sender, amount, what: `הפקדה לקופה — ${x.goal.what}` });
+      save();
+      const got = x.deposits.reduce((a, d) => a + d.amount, 0);
+      if (got >= x.goal.amount) {
+        const left = got - x.goal.amount;
+        if (left > 0) {
+          const shares = x.deposits.map((d) => ({ d, exact: (d.amount / got) * left }));
+          let assigned = 0;
+          for (const sh of shares) { sh.base = Math.floor(sh.exact); assigned += sh.base; }
+          shares.sort((a, b) => (b.exact - b.base) - (a.exact - a.base));
+          let i = 0;
+          while (assigned < left && shares.length) {
+            shares[i % shares.length].base += 1;
+            assigned += 1;
+            i += 1;
+          }
+          for (const sh of shares) if (sh.base > 0) W(sh.d.by).coins = coinsOf(sh.d.by) + sh.base;
+          saveWalletNow();
+          x.expenses.push({ at: Date.now(), by: sender, amount: -left, what: `עודף שהוחזר לחברים (${x.goal.what})` });
+        }
+        await say(sock, jid, `🎉 *היעד הושג!* ${x.goal.what} — נאספו ${fmt(got)} 🪙\n${left > 0 ? `העודף (${fmt(left)}) הוחזר לחברים.` : 'בול ביעד.'}`);
+        x.goal = { ...x.goal, done: true, doneAt: Date.now(), collected: got };
+        save();
+        return true;
+      }
+      const pct = Math.round((got / x.goal.amount) * 100);
+      await say(sock, jid, `💰 ${senderName} הפקיד ${fmt(amount)} 🪙\n${x.goal.what}: ${fmt(got)} מתוך ${fmt(x.goal.amount)} (${pct}%)`);
+      return true;
+    }
+    if (/^קופה-סגור$/i.test(text)) {
+      if (!isAdmin) {
+        await say(sock, jid, '⛔ סגירת קופה — למנהלים בלבד.');
+        return true;
+      }
+      if (!x.goal || x.goal.done) {
+        await say(sock, jid, 'אין קופה פתוחה לסגירה.');
+        return true;
+      }
+      const deposits = Array.isArray(x.deposits) ? x.deposits : [];
+      let refunded = 0;
+      for (const d of deposits) {
+        W(d.by).coins = coinsOf(d.by) + d.amount;
+        refunded += d.amount;
+      }
+      if (refunded) { saveWalletNow(); x.expenses.push({ at: Date.now(), by: sender, amount: -refunded, what: 'החזר הפקדות — הקופה נסגרה' }); }
+      x.goal = null;
+      x.deposits = [];
+      save();
+      await say(sock, jid, `🔒 הקופה נסגרה${refunded ? ` והפקדות בוטלו (${fmt(refunded)} הוחזרו לחברים)` : ''}.`);
       return true;
     }
     if (/^קופה-נקה$/i.test(text)) {

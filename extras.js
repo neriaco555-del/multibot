@@ -13,7 +13,7 @@ import { W, coinsOf, levelFromPoints } from './wallet.js';
 const execFileP = promisify(execFile);
 const ROOT = fileURLToPath(new URL('./', import.meta.url));
 const BACKUP_DIR = path.join(ROOT, 'backups');
-const BACKUP_FILES = ['bot-store.json', 'wallet.json', 'lid-map.json', 'smartguard.json', 'status-config.json', 'chatgroups.json'];
+const BACKUP_FILES = ['bot-store.json', 'wallet.json', 'lid-map.json', 'smartguard.json', 'status-config.json', 'chatgroups.json', 'grouptools.json'];
 const KEEP_BACKUPS = 10;
 
 const dayStr = (d = new Date()) => {
@@ -29,6 +29,55 @@ const parseHM = (s) => {
   if (h > 23 || mi > 59) return null;
   return h * 60 + mi;
 };
+
+/* ================= 🖼️ אלבום מדיה קבוצתי ================= */
+
+const ALBUM_DIR = path.join(ROOT, 'albums');
+const ALBUM_INDEX = path.join(ALBUM_DIR, 'index.json');
+const ALBUM_MAX = 60;
+
+function albumLoad() {
+  try {
+    const db = JSON.parse(fs.readFileSync(ALBUM_INDEX, 'utf-8'));
+    return db && typeof db === 'object' ? db : {};
+  } catch {
+    return {};
+  }
+}
+
+function albumStore(db) {
+  fs.mkdirSync(ALBUM_DIR, { recursive: true });
+  fs.writeFileSync(ALBUM_INDEX, JSON.stringify(db));
+}
+
+export function addToAlbum(jid, { by = '', name = '', buf, mimetype = '', caption = '' } = {}) {
+  if (!buf || !buf.length) return { ok: false, error: 'המדיה ריקה או שלא הצלחתי להוריד אותה' };
+  if (buf.length > 9 * 1024 * 1024) return { ok: false, error: 'המדיה גדולה מדי — עד 9MB' };
+  const video = /video/.test(mimetype || '');
+  const db = albumLoad();
+  const list = (db[jid] = Array.isArray(db[jid]) ? db[jid] : []);
+  const file = `${String(jid).replace(/\D/g, '').slice(-16)}-${Date.now()}.${video ? 'mp4' : 'jpg'}`;
+  fs.mkdirSync(ALBUM_DIR, { recursive: true });
+  fs.writeFileSync(path.join(ALBUM_DIR, file), buf);
+  list.push({ file, by, name: String(name || '').slice(0, 40), at: Date.now(), caption: String(caption || '').slice(0, 100), video });
+  while (list.length > ALBUM_MAX) {
+    const old = list.shift();
+    try { fs.rmSync(path.join(ALBUM_DIR, old.file)); } catch {}
+  }
+  albumStore(db);
+  return { ok: true, count: list.length, video };
+}
+
+export function albumItems(jid, n = 6) {
+  const list = (albumLoad()[jid] || []).slice(-Math.max(1, Math.min(10, n)));
+  return list
+    .map((it) => ({ ...it, full: path.join(ALBUM_DIR, it.file) }))
+    .filter((it) => { try { return fs.existsSync(it.full); } catch { return false; } });
+}
+
+export function albumCount(jid) {
+  return (albumLoad()[jid] || []).length;
+}
 
 /* ================= 📖 מדריך ================= */
 
