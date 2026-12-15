@@ -46,7 +46,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { translateText, searchWeb } from './web-search.js';
 
-import { gdata, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent, addReminder, listReminders, removeReminder, parseReminderInput, fmtReminderTime, popDueReminders, allReminderJids, setBirthday, todayBirthdays } from './advanced.js';
+import { gdata, groupJids, save as saveStore, logMessage, recentChat, addPoint, addPoints, spamCheck, mergeKnownGroups, learnPair, listLearned, forgetLearned, matchLearned, addContent, listContent, delContent, pickContent, addReminder, listReminders, removeReminder, parseReminderInput, fmtReminderTime, popDueReminders, allReminderJids, setBirthday, todayBirthdays } from './advanced.js';
 import { hasBlockedLink, hasCurse, clearWarnsMatching, cleanCurseWord, isMuted, deleteMsg, isSenderAdmin, isBotAdmin, botRole, setGroupAnnounce, listAdmins, extractTarget, addWarn, getWarns, clearWarns, clearWarnsAll, mergeWarnAlias, muteUser, unmuteUser, buildWelcome, invalidateMeta, resolveCanonical, kickParticipant, getGroupMeta } from './admin.js';
 import { transcribeAudio, downloadYouTubeAudio, downloadVideoFromUrl, resolveMediaUrls, uploadToLitterbox, uploadToCatbox, compressVideoForWhatsApp, describeImage } from './aimedia.js';
 import { isChatGroup, syncChatGroups } from './chatgroups.js';
@@ -66,7 +66,7 @@ import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
 import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
 import { handleWallet, xpGain, xpMessage } from './wallet.js';
-import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText } from './partygames.js';
+import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText, triviaCountdown } from './partygames.js';
 import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
@@ -2121,6 +2121,17 @@ async function sendTableReply(sock, jid, request, context) {
   await sock.sendMessage(jid, { text: `${tableToWhatsAppText(tbl)}${note}` });
 }
 
+/** ⏳ תזכורות זמן לסקר טריוויה פעיל. */
+async function triviaTick(sock) {
+  for (const jid of groupJids()) {
+    let msgs = [];
+    try { msgs = triviaCountdown(jid); } catch { msgs = []; }
+    for (const t of msgs) {
+      try { await sock.sendMessage(jid, { text: t }); } catch {}
+    }
+  }
+}
+
 function isMentioningBot(msg, botJid) {
   const ctx = msg.message?.extendedTextMessage?.contextInfo;
   const mentioned = ctx?.mentionedJid || [];
@@ -2400,6 +2411,7 @@ async function schedulerTick() {
     tempAdminTick(sock).catch((e) => console.warn('temp admin tick:', String(e?.message || e).slice(0, 100)));
     tournamentTick(sock).catch((e) => console.warn('tournament tick:', String(e?.message || e).slice(0, 100)));
     weeklyTick(sock).catch((e) => console.warn('weekly tick:', String(e?.message || e).slice(0, 100)));
+    triviaTick(sock).catch(() => {});
     fireDueReminders(sock).catch(() => {});
     tickGroupTools(sock).catch(() => {});
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
@@ -4843,6 +4855,10 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: '😕 לא הצלחתי להכין שאלה עכשיו — נסו שוב בעוד רגע.' });
             } else {
               ack(sock, msg, '✅');
+              const secs = Math.max(30, Math.round(((gdata(remoteJid).trivia?.until || 0) - Date.now()) / 1000));
+              await sock.sendMessage(remoteJid, {
+                text: `⏰ יש לכם ${secs} שניות לענות — פשוט לוחצים על התשובה הנכונה בסקר למעלה.\nהראשון שעונה נכון מקבל XP.`,
+              }).catch(() => {});
             }
             return;
           }

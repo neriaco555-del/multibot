@@ -206,13 +206,24 @@ function maskWord(word, guessed) {
 
 export function hangmanView(st) {
   const wrong = [...st.wrong];
+  const found = [...(st.found || [])];
+  const lives = Math.max(0, MAX_MISTAKES - wrong.length);
+  const hearts = '❤️'.repeat(lives) + '🖤'.repeat(wrong.length);
+  const tried = [...new Set([...found, ...wrong])];
+  const word = String(st.word || '');
   return [
     ART[Math.min(wrong.length, MAX_MISTAKES)],
-    `*איש תלוי* 🪢`,
-    `${maskWord(st.word, new Set(st.found))}`,
-    `❌ אותיות שגויות (${wrong.length}/${MAX_MISTAKES}): ${wrong.length ? wrong.join(', ') : '—'}`,
-    `לניחוש: פשוט כתבו אות (בלי !).`,
-  ].join('\n');
+    `🪢 *איש תלוי*`,
+    '',
+    `${hearts} · נשארו ${lives} ניסיונות`,
+    '',
+    `*${maskWord(word, new Set(found))}*`,
+    `📏 ${[...word].filter((c) => /\S/.test(c)).length} אותיות`,
+    '',
+    `🔤 אותיות שנוסו: ${tried.length ? tried.join(' · ') : '—'}`,
+    '',
+    '✍️ כתבו אות (בלי !) או את המילה השלמה.',
+  ].filter((l) => l !== undefined).join('\n');
 }
 
 /** מתחיל משחק בקבוצה. מחזיר הודעת פתיחה. */
@@ -277,10 +288,33 @@ export function hangmanGuess(jid, sender, name, raw) {
     const word = st.word;
     gd.hangman = null;
     saveStore();
-    return { text: `${ART[MAX_MISTAKES]}\n😵 *האיש נתלה!* המילה היתה *${word}*\nלמשחק חדש: !איש-תלוי`, done: true, won: false };
+    return {
+      text: `${ART[MAX_MISTAKES]}\n😵 *המשחק הסתיים* — האיש נתלה.\n🔤 המילה היתה *${word}*\n\nלמשחק חדש: !איש-תלוי`,
+      done: true,
+      won: false,
+    };
   }
   saveStore();
   return { text: `❌ אין *${ch}*.\n\n${hangmanView(st)}`, done: false };
+}
+
+/** תזכורות זמן לסקר הטריוויה הפעיל — מחזיר הודעות לשליחה. */
+export function triviaCountdown(jid) {
+  const gd = gdata(jid);
+  const tr = gd.trivia;
+  if (!tr || !tr.until) return [];
+  const left = Math.round((tr.until - Date.now()) / 1000);
+  if (left <= 0) return [];
+  gd.trivia.warned = tr.warned || [];
+  const out = [];
+  for (const mark of [45, 15]) {
+    if (left <= mark && !gd.trivia.warned.includes(mark)) {
+      gd.trivia.warned.push(mark);
+      out.push(mark === 45 ? '⏳ נשארו 45 שניות לענות על הסקר' : '⏰ עוד 15 שניות — מהרו להצביע!');
+    }
+  }
+  if (out.length) saveStore();
+  return out;
 }
 
 /* ================= 📊 טבלאות כטקסט ================= */

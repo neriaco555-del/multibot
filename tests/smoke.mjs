@@ -414,6 +414,27 @@ await checkAsync('חיה: אימוץ, החלפה והסרה', async () => {
   assert(wallet.W(A).pet && wallet.W(A).pet.kind === 'כלב', 'האימוץ אחרי ההסרה נכשל');
 });
 
+await checkAsync('איש תלוי: לבבות ואותיות שנוסו', async () => {
+  const party2 = await import('../partygames.js');
+  gdata(JID).hangman = null;
+  const opening = party2.startHangman(JID, A, 'בודק');
+  assert(opening.includes('ניסיונות') && opening.includes('❤️'), 'הלבבות לא מוצגים');
+  const word = gdata(JID).hangman.word;
+  const first = [...word].find((c) => /\S/.test(c));
+  const res = party2.hangmanGuess(JID, A, 'בודק', first);
+  assert(res && res.text.includes('אותיות שנוסו'), 'האיות לא מוצגות');
+  gdata(JID).hangman = null;
+});
+
+await checkAsync('טריוויה: תזכורת זמן', async () => {
+  const party3 = await import('../partygames.js');
+  gdata(JID).trivia = { question: 'x', correct: 'א', options: ['א', 'ב'], until: Date.now() + 40000, warned: [] };
+  const msgs = party3.triviaCountdown(JID);
+  assert(msgs.length === 1 && msgs[0].includes('45'), 'לא נשלחה תזכורת 45');
+  assert(party3.triviaCountdown(JID).length === 0, 'תזכורת כפולה');
+  gdata(JID).trivia = null;
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

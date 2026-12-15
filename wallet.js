@@ -393,6 +393,10 @@ function petAddXp(p, n) {
   return up;
 }
 
+const FEED_FLAVOR = ['אכל/ה בתיאבון!', 'טרף/ה את הכול בשנייה 🐾', 'ליקק/ה את הקערה עד הסוף', 'מכשכש/ת בזנב מהתרגשות', 'נהם/ה בהנאה ורץ/ה לעוד'];
+const PLAY_FLAVOR = ['רדף/ה אחרי הצעצוע!', 'קפץ/ה על הכדור בשמחה', 'התגלגל/ה על הרצפה מרוב כיף', 'שיחק/ה מחבואים וצחק/ה', 'הביא/ה את הצעצוע בחזרה בגאווה'];
+const pickFlavor = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
 function petView(p) {
   const bar = (v) => '▰'.repeat(Math.round((v || 0) / 10)) + '▱'.repeat(10 - Math.round((v || 0) / 10));
   return [
@@ -926,7 +930,7 @@ export async function handleWallet(ctx) {
     import('./missions.js').then((m) => m.bumpMission(jid, sender, 'feed')).catch(() => {});
     const up = petAddXp(w.pet, 12);
     persist();
-    return send(`🍖 ${w.pet.name} אכל/ה בשמחה!${up ? `\n⭐ עלייה לרמה ${w.pet.level}!` : ''}\n\n${petView(w.pet)}`);
+    return send(`🍖 ${w.pet.name} ${pickFlavor(FEED_FLAVOR)}${up ? `\n⭐ עלייה לרמה ${w.pet.level}!` : ''}\n\n${petView(w.pet)}`);
   }
 
   if (/^(שחק עם החיה|שחק|play)$/i.test(full)) {
@@ -944,7 +948,7 @@ export async function handleWallet(ctx) {
     w.pet.hunger = Math.max(0, (w.pet.hunger || 0) - 10);
     const up = petAddXp(w.pet, 12);
     persist();
-    return send(`🎾 שיחקת עם ${w.pet.name}!${up ? `\n⭐ עלייה לרמה ${w.pet.level}!` : ''}\n\n${petView(w.pet)}`);
+    return send(`🎾 ${w.pet.name} ${pickFlavor(PLAY_FLAVOR)}${up ? `\n⭐ עלייה לרמה ${w.pet.level}!` : ''}\n\n${petView(w.pet)}`);
   }
 
   if (/^(קרב חיות|pet-fight)$/i.test(full)) {
