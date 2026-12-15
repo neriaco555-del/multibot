@@ -137,6 +137,95 @@ export function answerAiQuiz(jid, user, name, n) {
   };
 }
 
+/* ================= 🧮 עזרים מהירים ================= */
+
+/** חשבון בטוח — רק מספרים ופעולות. */
+export function calcExpr(raw) {
+  const expr = String(raw || '')
+    .replace(/[×xX]/g, '*')
+    .replace(/[÷:]/g, '/')
+    .replace(/[,]/g, '')
+    .replace(/\^/g, '**')
+    .trim();
+  if (!expr || !/^[\d\s+\-*/().%*]+$/.test(expr)) return null;
+  if (expr.length > 60) return null;
+  try {
+    const val = Function(`"use strict";return (${expr})`)();
+    if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+    const rounded = Math.round(val * 1e6) / 1e6;
+    return { expr, value: rounded };
+  } catch {
+    return null;
+  }
+}
+
+const dateFrom = (raw, defYear = new Date().getFullYear()) => {
+  const m = String(raw || '').trim().match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+  if (!m) return null;
+  let [, d, mo, y] = m;
+  let year = y ? Number(y) : defYear;
+  if (year < 100) year += 2000;
+  const dt = new Date(year, Number(mo) - 1, Number(d));
+  return Number.isNaN(dt.getTime()) ? null : dt;
+};
+
+/** גיל לפי תאריך לידה (DD.MM.YYYY) או טווח ימים. */
+export function ageInfo(raw) {
+  const b = dateFrom(raw);
+  if (!b) return null;
+  const now = new Date();
+  if (b > now) return null;
+  let years = now.getFullYear() - b.getFullYear();
+  let months = now.getMonth() - b.getMonth();
+  let days = now.getDate() - b.getDate();
+  if (days < 0) {
+    months -= 1;
+    days += new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+  }
+  if (months < 0) { years -= 1; months += 12; }
+  const totalDays = Math.floor((now - b) / 86400000);
+  const next = new Date(now.getFullYear(), b.getMonth(), b.getDate());
+  if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) next.setFullYear(now.getFullYear() + 1);
+  const until = Math.ceil((next - now) / 86400000);
+  return { years, months, days, totalDays, until };
+}
+
+/** ימים עד תאריך (DD.MM או DD.MM.YYYY). */
+export function daysUntil(raw) {
+  let d = dateFrom(raw);
+  if (!d) return null;
+  const today = new Date();
+  if (d < new Date(today.getFullYear(), today.getMonth(), today.getDate())) {
+    d = new Date(today.getFullYear() + 1, d.getMonth(), d.getDate());
+  }
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
+    new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+  return { date: d, diff };
+}
+
+/** תקציר מוויקיפדיה (עברית, ואם אין — אנגלית). */
+export async function wikiSummary(topic) {
+  const q = String(topic || '').trim();
+  if (!q) return null;
+  const tryLang = async (lang) => {
+    const url = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replace(/\s+/g, '_'))}`;
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 9000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, headers: { 'user-agent': 'multi-bot/1.0' } });
+      if (!r.ok) return null;
+      const j = await r.json();
+      if (!j?.extract) return null;
+      return { title: j.title, extract: j.extract, url: j.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(q)}`, lang };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(to);
+    }
+  };
+  return (await tryLang('he')) || (await tryLang('en'));
+}
+
 /* ================= 📊 טבלה מטקסט מודבק ================= */
 
 /** מזהה טבלה מתוך טקסט מודבק (טאב / | / ; / פסיק / רווחים כפולים). */

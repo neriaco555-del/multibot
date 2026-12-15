@@ -286,6 +286,18 @@ await checkAsync('היסטוריית ארנק: נרשמות תנועות', async
   assert(String(sent2.at(-1)?.text || '').includes('התנועות'), 'רשימת ההיסטוריה לא נשלחה');
 });
 
+await checkAsync('עזרים: חשבון, גיל, ספירה לאחור', async () => {
+  const smart = await import('../smart.js');
+  assert(smart.calcExpr('12*8+3').value === 99, 'חשבון שגוי');
+  assert(smart.calcExpr('(10+5)/3').value === 5, 'חשבון עם סוגריים שגוי');
+  assert(smart.calcExpr('alert(1)') === null, 'קלט לא בטוח התקבל');
+  assert(smart.calcExpr('process.exit()') === null, 'קלט זדוני התקבל');
+  const a = smart.ageInfo('14.03.1995');
+  assert(a && a.years >= 30 && a.totalDays > 10000, 'חישוב גיל שגוי');
+  const d = smart.daysUntil('25.12');
+  assert(d && d.diff >= 0 && d.diff <= 366, 'ספירה לאחור שגויה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

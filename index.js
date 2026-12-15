@@ -71,7 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
-import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable } from './smart.js';
+import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable, calcExpr, ageInfo, daysUntil, wikiSummary } from './smart.js';
 import { guideText, privateMenu, backupNow, listBackups, restoreBackup, backupTick, summaryCfg, dailySummaryTick, addTempAdmin, tempAdminTick, trackTempAdminGroup, registerJoin, isNewbie, addToAlbum, albumItems, albumCount } from './extras.js';
 import { levelSticker, stickerInfo } from './levels.js';
 import { setXpNotifier, XP_PER_LEVEL, setIdentityResolver, W, addCoinsPublic } from './wallet.js';
@@ -457,6 +457,7 @@ const HELP_4 = `🚀 *מדריך מלא (חלק 4: קבוצה מתקדמת)*
 • הרשמה: ${config.BOT_PREFIX}נרשם · ${config.BOT_PREFIX}בטל-הרשמה · ${config.BOT_PREFIX}מי-באים
 
 ━━━━━━━━━━━━━━
+🧮 *עזרים מהירים* — ${config.BOT_PREFIX}חשב 12*8 · ${config.BOT_PREFIX}גיל 14.03.1995 · ${config.BOT_PREFIX}ימים-עד 25.12 · ${config.BOT_PREFIX}מידע כדורגל
 📜 *היסטוריית ארנק* — ${config.BOT_PREFIX}היסטוריה (10 התנועות האחרונות)
 📋 *דוח קבוצה למנהלים* — ${config.BOT_PREFIX}דוח-קבוצה
 
@@ -585,7 +586,7 @@ const HELP_5 = `🛡️ *מדריך מנהלים (חלק 5 — רק למנהלי
 ━━━━━━━━━━━━━━
 👋 *ברוכים הבאים* | 📜 *חוקים*
 • ${config.BOT_PREFIX}ברוכים on — הודעה לכל מצטרף חדש (כולל הסבר פקודות)
-• ${config.BOT_PREFIX}ברוכים-פרטי on — הודעה אישית למצטרף + מענק 100 🪙
+• ${config.BOT_PREFIX}מענק-הצטרפות on — 100 🪙 לכל מצטרף חדש (בהודעת הברכி בקבוצה)
 • ${config.BOT_PREFIX}ברוכים on ברוך הבא {שם} ל{קבוצה}! — טקסט מותאם ({שם} / {קבוצה} / {פקודות})
 • ${config.BOT_PREFIX}ברוכים off
 • ${config.BOT_PREFIX}חוקים <טקסט> — קביעת חוקים (מנהלים) | ${config.BOT_PREFIX}חוקים — צפייה (כולם)
@@ -1760,7 +1761,7 @@ function closestCommand(word) {
   return null;
 }
 
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'ברוכים-פרטי', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -3462,6 +3463,14 @@ async function start() {
           if (!p) continue;
           const name = (gdata(id).names[p] || '').split(' ')[0] || 'חבר חדש';
           let msg = buildWelcome(gd.welcomeText, name, groupName);
+          if (gd.toggles.joinBonus) {
+            const w = W(p, name);
+            if (w && !w.joinBonus) {
+              w.joinBonus = true;
+              addCoinsPublic(w, 100, 'מענק הצטרפות');
+              msg += '\n\n🎁 קיבלת 100 🪙 במתנה — כתוב !ארנק כדי לראות.';
+            }
+          }
           if (gd.rules) msg += `\n\n📜 *חוקי הקבוצה:*\n${gd.rules.slice(0, 400)}`;
           if (isAssistantGroup(id)) msg += `\n\n${assistantMenu()}`;
           try {
@@ -3470,22 +3479,7 @@ async function start() {
           } catch (e) {
             console.warn(`👥 welcome send failed to ${p}:`, e?.message);
           }
-          if (gdata(id).toggles.dmWelcome) {
-            try {
-              const w = W(p, name);
-              let bonus = '';
-              if (w && !w.joinBonus) {
-                w.joinBonus = true;
-                addCoinsPublic(w, 100, 'מענק הצטרפות');
-                bonus = '\n\n🎁 קיבלת 100 🪙 במתנה — כתוב !ארנק כדי לראות.';
-              }
-              await sock.sendMessage(p, {
-                text: `👋 היי ${name}, ברוכים הבאים ל*${groupName || 'קבוצה'}*!\n${privateMenu('!', name)}${bonus}`,
-              });
-            } catch (e) {
-              console.warn(`👥 welcome dm failed to ${p}:`, e?.message);
-            }
-          }
+
         }
       }
     } catch (e) {
@@ -4504,6 +4498,60 @@ async function handleChatMessage(sock, botJid, msg) {
             await sock.sendMessage(remoteJid, { text: q.ok ? q.text : `😕 ${q.error || 'לא הצלחתי'}` });
             return;
           }
+          {
+            const m = text.match(/^(חשב|חשבון|calc)\s+(.+)$/is);
+            if (m) {
+              const r = calcExpr(m[2]);
+              await sock.sendMessage(remoteJid, {
+                text: r ? `🧮 ${r.expr.replace(/\s+/g, ' ')} = *${Number(r.value).toLocaleString('he-IL', { maximumFractionDigits: 6 })}*` : `🧮 לא הצלחתי לחשב את זה. דוגמה: ${prefix}חשב 12*8+3`,
+              });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(גיל|בן-כמה|age)\s+(.+)$/is);
+            if (m) {
+              const a = ageInfo(m[2]);
+              if (!a) {
+                await sock.sendMessage(remoteJid, { text: `🎂 כתוב תאריך ככה: ${prefix}גיל 14.03.1995` });
+                return;
+              }
+              const lines = [`🎂 *${a.years} שנים, ${a.months} חודשים ו-${a.days} ימים*`, `📅 ${a.totalDays.toLocaleString('he-IL')} ימים בסך הכול`];
+              if (a.until === 0) lines.push('🎉 יום ההולדת היום!');
+              else lines.push(a.until === 365 ? '🎉 יום ההולדת מחר!' : `⏳ ${a.until} ימים עד יום ההולדת הבא`);
+              await sock.sendMessage(remoteJid, { text: lines.join('\n') });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(ימים-עד|כמה-ימים|ספירה-לאחור|countdown)\s+(.+)$/is);
+            if (m) {
+              const r = daysUntil(m[2]);
+              if (!r) {
+                await sock.sendMessage(remoteJid, { text: `📅 כתוב תאריך ככה: ${prefix}ימים-עד 25.12` });
+                return;
+              }
+              const ds = r.date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+              await sock.sendMessage(remoteJid, {
+                text: r.diff === 0 ? `🎉 זה היום! (${ds})` : `📅 ${r.diff} ימים עד ${ds}`,
+              });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(מידע|ויקי|wiki)\s+(.{2,60})$/is);
+            if (m) {
+              await sendTyping(sock, remoteJid, 300);
+              const w = await wikiSummary(m[2].trim()).catch(() => null);
+              await sock.sendMessage(remoteJid, {
+                text: w
+                  ? `📚 *${w.title}*\n\n${w.extract.slice(0, 900)}${w.extract.length > 900 ? '…' : ''}\n\n🔗 ${w.url}`
+                  : `😕 לא מצאתי מידע על "${m[2].trim()}". נסה ניסוח אחר.`,
+              });
+              return;
+            }
+          }
+
           if (/^(סיכום-שבוע|weekly)$/i.test(text)) {
             await sock.sendMessage(remoteJid, { text: weeklySummary(remoteJid, userGains, prefix) });
             return;
@@ -6194,22 +6242,22 @@ async function handleChatMessage(sock, botJid, msg) {
             }
           }
 
-          // 📩 ברוכים-פרטי on/off — הודעה אישית למצטרף + מענק הצטרפות חד-פעמי
+          // 🎁 מענק-הצטרפות on/off — 100 מטבעות לחדש, בהודעת הברכה בלבד
           {
-            const m = text.match(/^(ברוכים-פרטי|welcome-dm)\s*[:\-]?\s*(on|off|הפעל|כבה|כן|לא)?$/i);
+            const m = text.match(/^(מענק-הצטרפות|ברוכים-פרטי|join-bonus)\s*[:\-]?\s*(on|off|הפעל|כבה|כן|לא)?$/i);
             if (m) {
               const gd = gdata(remoteJid);
               if (!m[2]) {
                 await sock.sendMessage(remoteJid, {
-                  text: `📩 ברוכים-פרטי: *${gd.toggles.dmWelcome ? 'פעיל ✅' : 'כבוי'}*\nכשפעיל — כל מצטרף חדש מקבל הודעה אישית עם המדריך ומענק הצטרפות של 100 🪙.\n\n${prefix}ברוכים-פרטי on / off`,
+                  text: `🎁 מענק הצטרפות: *${gd.toggles.joinBonus ? 'פעיל ✅' : 'כבוי'}*\nכשפעיל — כל מצטרף חדש מקבל 100 🪙 בהודעת הברכה בקבוצה (הבוט לא שולח הודעות פרטיות).\n\n${prefix}מענק-הצטרפות on / off`,
                 });
                 return;
               }
               if (!(await needAdmin())) return;
-              gd.toggles.dmWelcome = !!parseOnOff(m[2]);
+              gd.toggles.joinBonus = !!parseOnOff(m[2]);
               saveStore();
               await sock.sendMessage(remoteJid, {
-                text: gd.toggles.dmWelcome ? '📩 הודעה אישית למצטרפים הופעלה ✅ (+100 🪙 לכל חדש)' : '📩 ההודעה האישית כובתה.',
+                text: gd.toggles.joinBonus ? '🎁 מענק הצטרפות הופעל ✅ — כל חדש יקבל 100 🪙 בהודעת הברכה.' : '🎁 מענק ההצטרפות כובה.',
               });
               return;
             }
