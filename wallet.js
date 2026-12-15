@@ -234,7 +234,7 @@ export function xpGain(jid, userId, name, xp = 1) {
 const lastMsgPoint = {};
 export function xpMessage(jid, userId, name) {
   const key = `${jid}|${userId}`;
-  if (Date.now() - (lastMsgPoint[key] || 0) < 60000) return;
+  if (Date.now() - (lastMsgPoint[key] || 0) < 20000) return;
 
   lastMsgPoint[key] = Date.now();
   const s = load();
@@ -1049,6 +1049,19 @@ export async function handleWallet(ctx) {
       out += `\n\n🏆 השלמת! *+150 🪙*`;
     } else if (n < 50) out += `\nעוד ${50 - n} הודעות ל-*+150 🪙*`;
     return send(out);
+  }
+
+  /* --- 🧪 הוספת XP (בעלים/מנהל) — לבדיקת עליית רמה --- */
+  if (/^(הוסף-xp|add-xp)$/i.test(cmd)) {
+    if (!(ctx.isAdmin || ctx.isOwner)) return send('רק מנהל/בעלים.');
+    const amount = Math.max(1, Math.min(2000, argNum() || 50));
+    const targetRaw = extractTarget(msg);
+    const targetId = targetRaw || sender;
+    const before = levelFromPoints(pointsFor(jid, targetId));
+    const gave = xpGain(jid, targetId, (W(targetId)?.name) || ctx.name || '', amount);
+    const after = levelFromPoints(pointsFor(jid, targetId));
+    persist();
+    return send(`הוספתי ${gave} XP ל-${targetRaw ? `@${digitsOf(targetRaw)}` : 'ך'} — רמה ${before} → ${after}`, targetRaw ? [targetRaw] : []);
   }
 
   /* --- 👑 הענקת מטבעות (בעלים) --- */
