@@ -140,26 +140,28 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/links') {
     if (!auth(req, url)) return send(res, 401, 'nope');
-    let data = { total: 0, shown: 0, links: [] };
+    const q = String(url.searchParams.get('q') || '');
+    const only = String(url.searchParams.get('only') || '');
+    let mine = { total: 0, withLink: 0, groups: [] };
+    let shared = { total: 0, valid: 0, dead: 0, unknown: 0, links: [] };
     try {
       const v = await import('./linkvault.js');
-      data = v.listLinks({ q: url.searchParams.get('q') || '', limit: 1000 });
+      mine = v.listGroupInvites({ q });
+      shared = v.listLinks({ q, only, limit: 1000 });
     } catch (e) {
       console.warn('links page:', String(e?.message || e).slice(0, 120));
     }
-    const rows = data.links.map((l) => {
-      const when = l.lastAt || l.at || 0;
-      const dt = when ? new Date(when).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      const name = l.subject || l.fromName || l.fromJid || '—';
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const dt = (t) => (t ? new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+    const mineRows = mine.groups.map((g) => `<tr><td>${esc(g.subject)}</td><td class="muted">${Number(g.size || 0)}</td>` +
+      `<td>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url)}</a>` : '<span class="muted">אין הרשאת מנהל</span>'}</td></tr>`).join('');
+    const sharedRows = shared.links.map((l) => {
       const status = l.valid === true ? '✅' : l.valid === false ? '❌' : '⏳';
-      const size = Number(l.size || 0);
-      return `<tr><td><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></td>` +
-        `<td>${status} ${esc(name)}${size ? ` <span class="muted">(${size})</span>` : ''}</td>` +
-        `<td>${esc(l.sender || '')}</td>` +
-        `<td class="muted">${esc(dt)}</td><td class="muted">${Number(l.count || 1)}</td></tr>`;
+      return `<tr><td>${status} <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></td>` +
+        `<td>${esc(l.subject || l.fromName || l.fromJid || '—')}${l.size ? ` <span class="muted">(${Number(l.size)})</span>` : ''}</td>` +
+        `<td>${esc(l.sender || '')}</td><td class="muted">${esc(dt(l.lastAt || l.at))}</td></tr>`;
     }).join('');
-    const q = String(url.searchParams.get('q') || '').replace(/[&<>"]/g, '');
+    const chip = (key, label, count) => `<a class="chip${only === key ? ' on' : ''}" href="/links?token=__TOKEN__${q ? `&q=${encodeURIComponent(q)}` : ''}${key ? `&only=${key}` : ''}">${label}${count != null ? ` (${count})` : ''}</a>`;
     const html = `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קישורים — ניהול הבוט</title>
@@ -167,24 +169,32 @@ const server = http.createServer(async (req, res) => {
 :root{--bg:#0b141a;--panel:#111b21;--head:#202c33;--line:#222d34;--green:#00a884;--text:#e9edef;--muted:#8696a0}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
 .wrap{max-width:1200px;margin:0 auto;padding:18px}
-h1{font-size:20px;margin:0 0 4px}.sub{color:var(--muted);font-size:13px;margin-bottom:14px}
-form{display:flex;gap:8px;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;color:#cfe9e2}
+.sub{color:var(--muted);font-size:13px;margin-bottom:14px}
+form{display:flex;gap:8px;margin-bottom:10px}
 input[type=search]{flex:1;background:var(--head);border:0;border-radius:10px;padding:10px 14px;color:var(--text);outline:none}
 button{background:var(--green);border:0;border-radius:10px;padding:10px 18px;color:#04231c;font-weight:600;cursor:pointer}
 a{color:#53bdeb;text-decoration:none;word-break:break-all}
+.chips{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+.chip{background:var(--head);color:var(--muted);border-radius:18px;padding:6px 14px;font-size:13px}
+.chip.on{background:#0a332c;color:#25d366}
 table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:12px;overflow:hidden}
 th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
 th{background:var(--head);font-weight:600;color:#cfe9e2}
 tr:last-child td{border-bottom:0}.muted{color:var(--muted);white-space:nowrap}
-.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:var(--muted);font-size:13px}
 </style></head><body><div class="wrap">
-<h1>🔗 קישורי קבוצות WhatsApp</h1>
-<div class="sub">כל קישורי ההזמנה שנאספו מכל הקבוצות שהבוט נמצא בהן — גם כאלה שנשלחו כשהבוט היה מושתק.</div>
-<form method="get" action="/links"><input type="search" name="q" placeholder="חיפוש לפי קישור, קבוצה או שולח" value="${q}">
+<h1>🔗 קישורים</h1>
+<div class="sub">כל הקישורים של הקבוצות שהבוט נמצא בהן, וכל קישור קבוצה שנשלח בצ'אט.</div>
+<form method="get" action="/links"><input type="search" name="q" placeholder="חיפוש לפי שם קבוצה / קישור / שולח" value="${esc(q)}">
 <input type="hidden" name="token" value="__TOKEN__"><button type="submit">חיפוש</button></form>
-<div class="bar"><span>${data.total} קישורים · מוצגים ${data.shown}</span><a href="/?token=__TOKEN__">→ חזרה לפאנל</a></div>
-<table><thead><tr><th>קישור</th><th>שם הקבוצה</th><th>שולח</th><th>מתי</th><th>נצפה</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="5" class="muted">אין קישורים עדיין</td></tr>'}</tbody></table>
+<h2>📇 קישורי ההזמנה של הקבוצות שלי — ${mine.withLink}/${mine.total}</h2>
+<table><thead><tr><th>קבוצה</th><th>חברים</th><th>קישור הזמנה</th></tr></thead>
+<tbody>${mineRows || '<tr><td colspan="3" class="muted">עוד לא נאספו — הבוט מסנכרן 8 קבוצות בדקה</td></tr>'}</tbody></table>
+<h2>💬 קישורים שנשלחו בצ'אט — ${shared.total}</h2>
+<div class="chips">${chip('', 'הכל', shared.total)}${chip('valid', '✅ תקינים', shared.valid)}${chip('dead', '❌ פגי תוקף', shared.dead)}${chip('unknown', '⏳ לא נבדקו', shared.unknown)}</div>
+<table><thead><tr><th>קישור</th><th>קבוצה</th><th>שולח</th><th>מתי</th></tr></thead>
+<tbody>${sharedRows || '<tr><td colspan="4" class="muted">אין קישורים בסינון הזה</td></tr>'}</tbody></table>
+<p class="muted"><a href="/?token=__TOKEN__">→ חזרה לפאנל</a></p>
 </div></body></html>`;
     return send(res, 200, html.replaceAll('__TOKEN__', TOKEN), 'text/html');
   }
@@ -192,7 +202,8 @@ tr:last-child td{border-bottom:0}.muted{color:var(--muted);white-space:nowrap}
     if (!auth(req, url)) return send(res, 401, { ok: false });
     try {
       const v = await import('./linkvault.js');
-      return send(res, 200, { ok: true, ...v.listLinks({ q: url.searchParams.get('q') || '', limit: 1000 }) });
+      const q = url.searchParams.get('q') || '';
+      return send(res, 200, { ok: true, ...v.listLinks({ q, only: url.searchParams.get('only') || '', limit: 1000 }), mine: v.listGroupInvites({ q }) });
     } catch (e) {
       return send(res, 200, { ok: false, error: String((e && e.message) || e).slice(0, 120) });
     }

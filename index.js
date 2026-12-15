@@ -71,7 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
-import { captureLinks, backfillFromStore as backfillLinks, listLinks, linksCount } from './linkvault.js';
+import { captureLinks, backfillFromStore as backfillLinks, listLinks, linksCount, validateLinks, syncGroupInvites, listGroupInvites } from './linkvault.js';
 import { searchContacts, matchMention, contactCard, listContacts, findByNumber, contactsCount, saveGroupJid, savedGroupJid } from './contacts.js';
 import { agendaAdd, agendaText, agendaDone, agendaClear, addSuggestion, suggestionsText, voteSuggestion, inactiveText, pickMembers } from './club.js';
 import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable, calcExpr, ageInfo, daysUntil, wikiSummary } from './smart.js';
@@ -2154,6 +2154,44 @@ async function resolveContactsGroup(sock) {
   return contactsJid;
 }
 
+/** 📇 סנכרון קישורי ההזמנה של כל הקבוצות — 8 בכל דקה. */
+let invitesSyncing = false;
+async function groupInvitesTick(sock) {
+  if (invitesSyncing) return;
+  const jids = Object.keys(knownGroupsNow()).filter((j) => j.endsWith('@g.us'));
+  if (!jids.length) return;
+  const st = listGroupInvites({ limit: 1 });
+  if (st.total >= jids.length) {
+    // יש רשומות לכולן — ממשיכים רק לרענון שבועי (נבדק בתוך syncGroupInvites)
+  }
+  invitesSyncing = true;
+  try {
+    const r = await syncGroupInvites(sock, jids, { limit: 8 });
+    if (r.tried) console.log(`📇 קישורי קבוצות: ${r.ok} נוספו, ${r.denied} ללא הרשאת מנהל, נשארו ${r.remaining}`);
+  } catch (e) {
+    console.warn('group invites:', String(e?.message || e).slice(0, 100));
+  } finally {
+    invitesSyncing = false;
+  }
+}
+
+/** 🔗 אימות קישורי הקבוצה — 6 בכל דקה, עד שכולם מסומנים. */
+let linksValidating = false;
+async function linksValidateTick(sock) {
+  if (linksValidating) return;
+  const st = listLinks({ limit: 1 });
+  if (!st.unknown) return;
+  linksValidating = true;
+  try {
+    const r = await validateLinks(sock, { limit: 6 });
+    if (r.checked) console.log(`🔗 אימות קישורים: ${r.ok} תקינים, ${r.bad} מתים, נשארו ${r.remaining}`);
+  } catch (e) {
+    console.warn('links validate:', String(e?.message || e).slice(0, 100));
+  } finally {
+    linksValidating = false;
+  }
+}
+
 /** ⏳ תזכורות זמן לסקר טריוויה פעיל. */
 async function triviaTick(sock) {
   for (const jid of groupJids()) {
@@ -2445,6 +2483,8 @@ async function schedulerTick() {
     tournamentTick(sock).catch((e) => console.warn('tournament tick:', String(e?.message || e).slice(0, 100)));
     weeklyTick(sock).catch((e) => console.warn('weekly tick:', String(e?.message || e).slice(0, 100)));
     triviaTick(sock).catch(() => {});
+    linksValidateTick(sock).catch(() => {});
+    groupInvitesTick(sock).catch(() => {});
     fireDueReminders(sock).catch(() => {});
     tickGroupTools(sock).catch(() => {});
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
@@ -3851,6 +3891,25 @@ async function handleChatMessage(sock, botJid, msg) {
               }
               const r = removeTarget(gid);
               await sock.sendMessage(remoteJid, { text: r.ok ? `🗑️ הוסרה. נותרו ${r.count} קבוצות יעד.` : `ℹ️ ${r.error}` });
+              return;
+            }
+
+            if (/^סנכרן-קישורים(?:\s+(\d+))?$/i.test(dmText)) {
+              const lim = Number((dmText.match(/(\d+)/) || [])[1] || 15);
+              const jids = Object.keys(knownGroupsNow()).filter((j) => j.endsWith('@g.us'));
+              await sock.sendMessage(remoteJid, { text: `📇 מסנכרן קישורי הזמנה ל-${Math.min(lim, jids.length)} קבוצות…` });
+              syncGroupInvites(sock, jids, { limit: lim, refreshDays: 0 })
+                .then((r) => sock.sendMessage(remoteJid, { text: `📇 נוספו ${r.ok} קישורים, ${r.denied} קבוצות שבהן אני לא מנהל (אין לי הרשאה ליצור קישור). נשארו ${r.remaining}.` }))
+                .catch((e) => sock.sendMessage(remoteJid, { text: `😕 ${String(e?.message || e).slice(0, 80)}` }));
+              return;
+            }
+
+            if (/^בדוק-קישורים(?:\s+(\d+))?$/i.test(dmText)) {
+              const lim = Number((dmText.match(/(\d+)/) || [])[1] || 25);
+              await sock.sendMessage(remoteJid, { text: `🔎 בודק ${lim} קישורים מול וואטסאפ — זה לוקח בערך ${Math.ceil((lim * 0.9) / 60)} דקות…` });
+              validateLinks(sock, { limit: lim })
+                .then((r) => sock.sendMessage(remoteJid, { text: `🔗 נבדקו ${r.checked} קישורים: ${r.ok} תקינים, ${r.bad} לא זמינים. נשארו לבדיקה: ${r.remaining}.\nלצפייה: פאנל הניהול → 🔗` }))
+                .catch((e) => sock.sendMessage(remoteJid, { text: `😕 בדיקה נכשלה: ${String(e?.message || e).slice(0, 80)}` }));
               return;
             }
 
@@ -7512,6 +7571,18 @@ async function handleChatMessage(sock, botJid, msg) {
         if (contactsJid && remoteJid === contactsJid && !rawText.startsWith(prefix) && rawText.length <= 300) {
           const last = contactsAutoAt.get(remoteJid) || 0;
           if (Date.now() - last > 6000) {
+            // 📞 מספר טלפון בהודעה — מזהים לפי הספרה
+            const runs = (String(rawText).match(/\+?\d[\d\-\s()]{6,18}\d/g) || [])
+              .map((x) => x.replace(/\D/g, ''))
+              .filter((d) => d.length >= 7 && d.length <= 15);
+            for (const d of runs) {
+              const byNum = searchContacts(d, 3);
+              if (byNum.length) {
+                contactsAutoAt.set(remoteJid, Date.now());
+                await sock.sendMessage(remoteJid, { text: byNum.map((c) => contactCard(c)).join('\n\n') });
+                return;
+              }
+            }
             const hits = matchMention(rawText, 2);
             if (hits.length) {
               contactsAutoAt.set(remoteJid, Date.now());

@@ -22,6 +22,16 @@ export function norm(s) {
 
 const digitsOf = (s) => String(s || '').replace(/\D/g, '');
 
+/** וריאציות של מספר טלפון: 05x, 972x, 5x ללא אפס מוביל. */
+export function phoneVariants(s) {
+  const d = digitsOf(s);
+  const out = new Set([d]);
+  if (d.startsWith('972')) out.add(`0${d.slice(3)}`);
+  if (d.length === 9 && d.startsWith('5')) out.add(`0${d}`);
+  if (d.startsWith('0')) out.add(d.slice(1));
+  return [...out].filter((x) => x.length >= 7);
+}
+
 let DB = null;
 
 function load() {
@@ -103,11 +113,15 @@ export function searchContacts(query, limit = 5) {
   if (!q && qd.length < 3) return [];
   const words = q.split(' ').filter((w) => w.length >= 2);
 
+  const qVariants = qd.length >= 4 ? phoneVariants(qd) : [];
   const scored = [];
   for (const c of db) {
     let score = 0;
-    if (qd.length >= 4) {
-      const hit = c.phones.find((p) => p.endsWith(qd) || p.startsWith(qd) || qd.endsWith(p));
+    if (qVariants.length) {
+      const hit = c.phones.some((p) => {
+        const pv = phoneVariants(p);
+        return pv.some((x) => qVariants.some((q2) => x === q2 || x.endsWith(q2) || q2.endsWith(x)));
+      });
       if (hit) score += 300;
     }
     if (words.length) {
