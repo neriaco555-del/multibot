@@ -6237,6 +6237,52 @@ async function handleChatMessage(sock, botJid, msg) {
           }
 
           // 🔒 נעל / פתח — מנהלים + בוט-מנהל
+          // 🩺 בדיקת מערכת — בריאות כללית (מנהלים)
+          {
+            const m = text.match(/^(בדיקת-מערכת|system-check|בריאות)\s*$/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              const os = await import('node:os');
+              const fsMod = await import('node:fs');
+              const { providerCooldown } = await import('./ai-chat.js');
+              const up = Math.round(process.uptime() / 60);
+              const mem = os.totalmem();
+              const used = mem - os.freemem();
+              let diskFree = '—';
+              try {
+                const st = fsMod.statfsSync('/');
+                diskFree = `${Math.round((st.bavail * st.bsize) / (1024 ** 3))}GB פנויים`;
+              } catch {}
+              let users = 0;
+              let lastBk = 'אין';
+              try {
+                users = Object.keys(JSON.parse(fsMod.readFileSync(new URL('./wallet.json', import.meta.url), 'utf-8')).users || {}).length;
+              } catch {}
+              const bks = listBackups();
+              if (bks.length) {
+                const ts = bks[0].file.match(/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})/);
+                if (ts) lastBk = `${ts[1]} ${ts[2]}:${ts[3]}`;
+              }
+              const cooling = ['OpenAI', 'OpenRouter', 'Cerebras', 'Mistral', 'Groq', 'Gemini', 'Pollinations']
+                .filter((l) => providerCooldown(l) > 0)
+                .map((l) => `${l} (${Math.ceil(providerCooldown(l) / 60000)}׳)`);
+              const gd = gdata(remoteJid);
+              await sock.sendMessage(remoteJid, {
+                text: [
+                  '🩺 *בדיקת מערכת*',
+                  `• חיבור: ${activeSock?.user?.id ? 'מחובר ✅' : 'לא מחובר ❌'}`,
+                  `• זמן ריצה: ${up} דקות · זיכרון: ${Math.round(used / (1024 ** 2))}MB בשימוש מתוך ${Math.round(mem / (1024 ** 3))}GB`,
+                  `• דיסק: ${diskFree}`,
+                  `• ארנקים: ${users} משתמשים`,
+                  `• גיבוי אחרון: ${lastBk}`,
+                  `• AI: ${cooling.length ? `בקפיאה: ${cooling.join(', ')}` : 'כל הספקים זמינים'}`,
+                  `• קבוצה זו: ${(gd.muted || []).length} מושתקים · ${Object.keys(gd.warns || {}).length} מוזהרים`,
+                ].join('\n'),
+              });
+              return;
+            }
+          }
+
           // 🩺 בדיקת ניהול — אבחון מהיר: תפקיד הבוט ומצב הקבוצה
           {
             const m = text.match(/^(בדיקת-ניהול|דיאגנוסטיקה|bot-check)\s*$/i);

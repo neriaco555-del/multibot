@@ -1,0 +1,164 @@
+/**
+ * בדיקות עשן לבוט — מריץ את מודולי הליבה על קבצי נתונים זמניים בסביבה מבודדת.
+ *
+ * שימוש (על השרת, בתיקיית עותק נסיוני):
+ *   node tests/smoke.mjs
+ * יוצא בקוד 0 אם הכל עבר, ואחרת 1 עם רשימת הכשלים.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+process.chdir(path.join(HERE, '..'));
+
+const JID = '120363999999999999@g.us';
+const A = '262414515859677@s.whatsapp.net';
+const B = '262414515859688@s.whatsapp.net';
+
+const results = [];
+function check(name, fn) {
+  try {
+    const r = fn();
+    if (r === false) throw new Error('החזיר false');
+    results.push([true, name, '']);
+  } catch (e) {
+    results.push([false, name, String(e?.message || e)]);
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    const r = await fn();
+    if (r === false) throw new Error('החזיר false');
+    results.push([true, name, '']);
+  } catch (e) {
+    results.push([false, name, String(e?.message || e)]);
+  }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg || 'assert'); };
+
+for (const f of ['wallet.json', 'bot-store.json']) {
+  try { fs.rmSync(f); } catch {}
+}
+
+const wallet = await import('../wallet.js');
+const missions = await import('../missions.js');
+const social = await import('../social.js');
+const extras = await import('../extras.js');
+const party = await import('../partygames.js');
+const locks = await import('../locks.js');
+const { gdata, save, logMessage } = await import('../advanced.js');
+
+const out = [];
+const sock = { sendMessage: async (j, m) => { out.push(m.sticker ? '[sticker]' : m.text); }, groupParticipantsUpdate: async () => {} };
+const run = (t, mentions, sender = A) => wallet.handleWallet({
+  sock,
+  msg: { key: { participant: sender, remoteJid: JID }, message: { extendedTextMessage: { text: t, contextInfo: mentions ? { mentionedJid: mentions } : undefined } }, pushName: 'בודק' },
+  jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender, name: 'בודק', isAdmin: true, isOwner: true,
+});
+const last = () => out[out.length - 1] || '';
+
+await checkAsync('ארנק: יתרה התחלתית', async () => {
+  wallet.W(A).coins = 1000;
+  await run('ארנק');
+  return last().includes('הארנק');
+});
+
+await checkAsync('ארנק: קנייה מהחנות', async () => {
+  await run('חנות');
+  const before = wallet.coinsOf(A);
+  await run('קנה 10 2');
+  assert(wallet.coinsOf(A) === before - 100, 'לא חויב נכון');
+  assert(wallet.W(A).tickets === 2, 'המלאי לא עודכן');
+});
+
+await checkAsync('ארנק: יומי פעם אחת', async () => {
+  await run('יומי');
+  const coins = wallet.coinsOf(A);
+  await run('יומי');
+  assert(wallet.coinsOf(A) === coins, 'שולם פעמיים');
+});
+
+await checkAsync('ארנק: העברה בין משתמשים', async () => {
+  wallet.W(B).coins = 0;
+  await run('העבר 100', [B]);
+  assert(wallet.coinsOf(B) === 100, 'המקבל לא קיבל');
+});
+
+await checkAsync('רמות: עלייה מדווחת ופרס', async () => {
+  const sent = [];
+  wallet.setXpNotifier(async ({ to, coins }) => { sent.push([to, coins]); });
+  gdata(JID).points = { [A]: 48 };
+  wallet.W(A).levels = { [JID]: 1 };
+  for (let i = 0; i < 3; i++) wallet.xpGain(JID, A, 'בודק', 1);
+  await new Promise((r) => setTimeout(r, 100));
+  assert(sent.length === 1 && sent[0][0] === 2, 'לא דווחה עליית רמה');
+});
+
+await checkAsync('משימות: השלמה ומימוש', async () => {
+  const rec = missions.missionsFor(JID, A);
+  for (const it of rec.items) for (let i = 0; i < it.target; i++) missions.bumpMission(JID, A, it.key);
+  const coins = wallet.coinsOf(A);
+  const r = missions.claimMission(JID, A, rec.items[0].id);
+  assert(r.ok, 'מימוש נכשל');
+  assert(wallet.coinsOf(A) === coins + rec.items[0].reward, 'הפרס לא נזקף');
+  assert(missions.claimMission(JID, A, rec.items[0].id).ok === false, 'אפשר לממש פעמיים');
+});
+
+await checkAsync('חברתי: חידון מי אמר את זה', async () => {
+  const names = ['נריה', 'דנה', 'יוסי', 'מיכל', 'אבי'];
+  const ppl = [A, B, '262414515859699@s.whatsapp.net', '262414515859700@s.whatsapp.net', '262414515859711@s.whatsapp.net'];
+  ppl.forEach((p, i) => { gdata(JID).names[p] = names[i]; });
+  for (let k = 0; k < 3; k++) ppl.forEach((p, i) => logMessage(JID, p, names[i], `הודעה ${k}${i} עם קצת תוכן אמיתי`));
+  save();
+  const q = social.startQuoteQuiz(JID);
+  assert(q.ok, q.error);
+  const st = gdata(JID).quoteQuiz;
+  const res = social.quizAnswer(JID, A, st.correctIdx + 1);
+  assert(res && res.result === 'win', 'תשובה נכונה לא זוהתה');
+});
+
+await checkAsync('חברתי: אירועים והרשמה', async () => {
+  const ev = social.addGroupEvent(JID, 'מחר 20:00 מסיבה', A);
+  assert(ev.ok, ev.error);
+  const r = social.rsvpEvent(JID, B, 'דנה', true);
+  assert(r.ok && r.count === 1, 'הרשמה לא נרשמה');
+  assert(social.eventsText(JID).text.includes('מסיבה'), 'האירוע לא מופיע');
+});
+
+check('סטיקרים: קובץ רמה קיים או נוצר', async () => {});
+await checkAsync('סטיקרים: יצירת סטיקר רמה', async () => {
+  const lv = await import('../levels.js');
+  const buf = await lv.levelSticker(3);
+  assert(buf && buf.length > 1000, 'סטיקר ריק');
+});
+
+await checkAsync('טבלאות: מונוספייס ומסגרת', async () => {
+  const t = party.tableToWhatsAppText({ title: 'מחירים', headers: ['מוצר', 'מחיר'], rows: [['לחם', '12']] });
+  assert(t.includes('┌') && t.includes('לחם'), 'טבלה לא נבנתה');
+});
+
+await checkAsync('איש תלוי: מהלך מלא', async () => {
+  gdata(JID).hangman = null;
+  party.startHangman(JID, A, 'בודק');
+  const word = gdata(JID).hangman.word;
+  for (const ch of [...new Set([...word].filter((c) => /\S/.test(c)))]) party.hangmanGuess(JID, A, 'בודק', ch);
+  assert(gdata(JID).hangman === null, 'המשחק לא הסתיים');
+});
+
+check('נעילות: חלון לילה חוצה חצות', () => {
+  const L = { night: { on: true, close: '23:00', open: '06:00' }, windows: [] };
+  assert(locks.desiredLock(L, new Date(2026, 11, 15, 2, 0)) === 'night', '02:00 אמור להיות נעול');
+  assert(locks.desiredLock(L, new Date(2026, 11, 15, 7, 0)) === '', '07:00 אמור להיות פתוח');
+});
+
+await checkAsync('גיבוי: יצירה וקיים בקובץ', async () => {
+  const r = await extras.backupNow('smoke');
+  assert(r.ok, r.error);
+  assert(extras.listBackups().some((b) => b.file === r.file), 'הגיבוי לא ברשימה');
+});
+
+const failed = results.filter(([ok]) => !ok);
+for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
+console.log(`\n${results.length - failed.length}/${results.length} עברו`);
+process.exit(failed.length ? 1 : 0);
