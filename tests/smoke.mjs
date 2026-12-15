@@ -376,6 +376,28 @@ await checkAsync('הימור: מגבלות וחיוב', async () => {
   assert(String(sent3.at(-1)).includes('דקה'), 'הקירור לא נאכף');
 });
 
+await checkAsync('היכל תהילה ובחירת חבר אקראי', async () => {
+  const gt = await import('../grouptools.js');
+  wallet.W(A).coins = 9999;
+  wallet.W(A).totalEarned = 12000;
+  wallet.W(A).streak = 7;
+  const sentH = [];
+  const sockH = {
+    sendMessage: async (j, m) => { sentH.push(m.text || ''); },
+    groupMetadata: async () => ({ participants: [{ id: A }, { id: B }, { id: '262414515859712@s.whatsapp.net' }] }),
+  };
+  const runH = (t) => wallet.handleWallet({ sock: sockH, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  await runH('שיאים');
+  assert(String(sentH.at(-1)).includes('היכל התהילה'), 'היכל התהילה לא נבנה');
+  const club = await import('../club.js');
+  const pool = [A, B, '262414515859712@s.whatsapp.net'];
+  const one = club.pickMembers(pool, 1);
+  assert(one.length === 1 && pool.includes(one[0]), 'בחירה אחת נכשלה');
+  const two = club.pickMembers(pool, 5);
+  assert(two.length === 3 && new Set(two).size === 3, 'בחירה מרובה נכשלה');
+  assert(club.pickMembers([], 2).length === 0, 'רשימה ריקה לא טופלה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

@@ -729,6 +729,33 @@ export async function handleWallet(ctx) {
     return send(`🏆 *עשירי הבוט* (כל הקבוצות)\n\n${lines.join('\n')}`);
   }
 
+  /* --- 🏆 היכל התהילה --- */
+  if (/^(שיאים|היכל-תהילה|records|hall-of-fame)$/i.test(cmd)) {
+    const st = load();
+    const users = Object.entries(st.users || {});
+    if (!users.length) return send('🏆 עוד אין נתונים — התחילו לכתוב בקבוצה כדי לצבור.');
+    const nm = (dig, u) => String(u.name || dig.split('@')[0]);
+    const best = (field) => users.slice().sort((a, b) => (Number(b[1][field]) || 0) - (Number(a[1][field]) || 0))[0];
+    const richest = best('coins');
+    const earner = best('totalEarned');
+    const streak = best('streak');
+    let levelTop = null;
+    for (const [dig, u] of users) {
+      const lv = Math.max(0, ...Object.values(u.levels || {}).map((v) => Number(v) || 0));
+      if (!levelTop || lv > levelTop[1]) levelTop = [dig, lv, u];
+    }
+    const lines = [
+      '🏆 *היכל התהילה של הבוט*',
+      '',
+      `💰 העשיר ביותר: *${nm(richest[0], richest[1])}* — ${fmt(richest[1].coins || 0)} 🪙`,
+      `📈 הרוויח הכי הרבה: *${nm(earner[0], earner[1])}* — ${fmt(earner[1].totalEarned || 0)} 🪙`,
+      `🔥 הרצף הארוך: *${nm(streak[0], streak[1])}* — ${streak[1].streak || 0} ימים`,
+    ];
+    if (levelTop) lines.push(`⭐ הרמה הגבוהה: *${nm(levelTop[0], levelTop[2])}* — רמה ${levelTop[1]}`);
+    lines.push('', `👥 סה״כ ${users.length} שחקנים בארנק`);
+    return send(lines.join('\n'));
+  }
+
   /* --- 🎲 הימור מהיר --- */
   {
     const m = full.trim().match(/^(הימור|הימורים|bet)\s+([\d.,]+)$/i);

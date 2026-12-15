@@ -125,3 +125,16 @@ export function inactiveText(jid, days, participants) {
   lines.push('', 'אפשר לפנות אליהם בקבוצה או להזכיר להם.');
   return lines.join('\n');
 }
+
+/* ================= 🎯 בחירה אקראית ================= */
+
+export function pickMembers(ids = [], n = 1) {
+  const pool = [...new Set(ids.filter(Boolean))];
+  if (!pool.length) return [];
+  const want = Math.min(Math.max(1, Number(n) || 1), pool.length);
+  const picked = [];
+  while (picked.length < want && pool.length) {
+    picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  return picked;
+}
