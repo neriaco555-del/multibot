@@ -729,6 +729,27 @@ export async function handleWallet(ctx) {
     return send(`🏆 *עשירי הבוט* (כל הקבוצות)\n\n${lines.join('\n')}`);
   }
 
+  /* --- 🎲 הימור מהיר --- */
+  {
+    const m = full.trim().match(/^(הימור|הימורים|bet)\s+([\d.,]+)$/i);
+    if (m) {
+      const amount = argNum(m[2]);
+      if (!amount || amount < 10) return send(`🎲 הימור מינימלי 10 🪙. דוגמה: ${prefix}הימור 50`);
+      if (amount > 500) return send('🎲 הימור מקסימלי 500 🪙.');
+      const last = w.lastBet || 0;
+      if (Date.now() - last < 60000) return send(`⏳ הימור אחד בדקה — נסו בעוד ${Math.ceil((60000 - (Date.now() - last)) / 1000)} שניות.`);
+      if (!spend(w, amount, 'הימור')) return send(`😕 אין לך מספיק מטבעות (יש ${fmt(w.coins)} 🪙).`);
+      w.lastBet = Date.now();
+      const win = Math.random() < 0.47;
+      if (win) {
+        const prize = Math.round(amount * 1.9);
+        addCoins(w, prize, 'זכייה בהימור');
+        return send(`🎲 *זכייה!* +${fmt(prize)} 🪙 (הימור ${fmt(amount)})\n🪙 יתרה: ${fmt(w.coins)}`);
+      }
+      return send(`🎲 *הפסדת* ${fmt(amount)} 🪙.\n🪙 יתרה: ${fmt(w.coins)}\nנסו שוב בעוד דקה.`);
+    }
+  }
+
   /* --- 📜 היסטוריית תנועות --- */
   if (/^(היסטוריה|תנועות|היסטוריה-ארנק|history)$/i.test(cmd)) {
     const log = Array.isArray(w.log) ? w.log.slice(-10).reverse() : [];

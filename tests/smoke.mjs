@@ -337,6 +337,45 @@ await checkAsync('סדר יום והצעות עם הצבעות', async () => {
   assert(inv.includes('לא פעילים'), 'דוח לא פעילים לא נבנה');
 });
 
+await checkAsync('דוח שבועי אוטומטי: נשלח פעם בשבוע', async () => {
+  const ext = await import('../extras.js');
+  const sentW = [];
+  const sockW = { sendMessage: async (j, m) => { sentW.push([j, m.text]); } };
+  const tour = await import('../tournament.js');
+  tour.ensureWeek();
+  gdata(JID).toggles = { ...(gdata(JID).toggles || {}), weeklyReport: true };
+  gdata(JID).lastWeeklyReport = '';
+  const realDate = Date;
+  const fakeNow = new realDate(2026, 11, 20, 20, 5);
+  globalThis.Date = class extends realDate {
+    constructor(...a) { return a.length ? new realDate(...a) : new realDate(fakeNow); }
+    static now() { return fakeNow.getTime(); }
+  };
+  try {
+    await ext.weeklyTick(sockW);
+  } finally {
+    globalThis.Date = realDate;
+  }
+  assert(sentW.some(([, t]) => String(t).includes('סיכום השבוע')), 'הדוח לא נשלח');
+});
+
+await checkAsync('הימור: מגבלות וחיוב', async () => {
+  const sent3 = [];
+  const sock5 = { sendMessage: async (j, m) => { sent3.push(m.text || ''); } };
+  const run3 = (t) => wallet.handleWallet({ sock: sock5, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  wallet.W(A).coins = 1000;
+  wallet.W(A).lastBet = 0;
+  await run3('הימור 5');
+  assert(String(sent3.at(-1)).includes('מינימלי'), 'מגבלת מינימום לא נאכפה');
+  await run3('הימור 5000');
+  assert(String(sent3.at(-1)).includes('מקסימלי'), 'מגבלת מקסימום לא נאכפה');
+  const before = wallet.coinsOf(A);
+  await run3('הימור 100');
+  assert(wallet.coinsOf(A) !== before, 'ההימור לא שינה יתרה');
+  await run3('הימור 100');
+  assert(String(sent3.at(-1)).includes('דקה'), 'הקירור לא נאכף');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { gdata, save as saveStore, recentChat } from './advanced.js';
+import { gdata, save as saveStore, recentChat, groupJids } from './advanced.js';
 import { W, coinsOf, levelFromPoints } from './wallet.js';
 
 const execFileP = promisify(execFile);
@@ -29,6 +29,40 @@ const parseHM = (s) => {
   if (h > 23 || mi > 59) return null;
   return h * 60 + mi;
 };
+
+/* ================= 📈 דוח שבועי אוטומטי ================= */
+
+export function weeklyCfg(jid) {
+  const gd = gdata(jid);
+  if (!gd.toggles) gd.toggles = {};
+  return gd.toggles;
+}
+
+/** ראשון ב-20:00 — דוח שבועי לקבוצות שהפעילו. פעם בשבוע בלבד. */
+export async function weeklyTick(sock) {
+  const now = new Date();
+  if (now.getDay() !== 0 || now.getHours() !== 20) return;
+  const wk = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  let sent = 0;
+  for (const jid of groupJids()) {
+    const gd = gdata(jid);
+    if (!gd.toggles?.weeklyReport) continue;
+    if (gd.lastWeeklyReport === wk) continue;
+    try {
+      const { weeklySummary } = await import('./smart.js');
+      const { userGains, ensureWeek } = await import('./tournament.js');
+      ensureWeek();
+      await sock.sendMessage(jid, { text: weeklySummary(jid, userGains, '!') });
+      gd.lastWeeklyReport = wk;
+      saveStore();
+      sent++;
+      await new Promise((r) => setTimeout(r, 1500));
+    } catch (e) {
+      console.warn('weekly report:', String(e?.message || e).slice(0, 100));
+    }
+  }
+  if (sent) console.log(`📈 דוח שבועי נשלח ל-${sent} קבוצות`);
+}
 
 /* ================= 🖼️ אלבום מדיה קבוצתי ================= */
 
@@ -90,6 +124,7 @@ export function guideText(prefix = '!') {
     `${prefix}חנות · ${prefix}קנה 10 · אמץ חתול מיצי · החיה שלי · קרב חיות @חבר`,
     `${prefix}בורסה · המניות שלי · ${prefix}דו-קרב @חבר 100 · ${prefix}הגרלה · ${prefix}עשירים`,
     `🎯 ${prefix}משימות — 3 משימות יומיות עם פרס במטבעות`,
+    `🎲 ${prefix}הימור 50 — הימור מהיר (עד 500, פעם בדקה)`,
     '',
     `🎮 *משחקים*`,
     `${prefix}טריוויה (סקר עם משוב) · ${prefix}איש-תלוי · ${prefix}איקס-עיגול · ${prefix}מילים-מעורבות`,
