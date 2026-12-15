@@ -263,14 +263,15 @@ await checkAsync('עשירים ובורסה: תמונה כברירת מחדל', 
     jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true,
   });
   await run2('עשירים');
-  assert(sent.at(-1)?.image, 'עשירים לא שלח תמונה');
-  await run2('עשירים טקסט');
-  assert(typeof sent.at(-1)?.text === 'string' && sent.at(-1).text.includes('עשירי'), 'עשירים טקסט לא עבד');
+  assert(typeof sent.at(-1)?.text === 'string' && sent.at(-1).text.includes('עשירי'), 'עשירים לא שלח טקסט');
+  await run2('עשירים תמונה');
+  assert(sent.at(-1)?.image, 'עשירים תמונה לא עבד');
   gdata(JID).points = { [A]: 400, [B]: 260 };
   gdata(JID).names = { [A]: 'נריה', [B]: 'דנה' };
   await run2('בורסה');
-  const last = sent.at(-1);
-  assert(!!last?.image, 'בורסה לא שלחה תמונה');
+  assert(typeof sent.at(-1)?.text === 'string', 'בורסה לא שלחה טקסט');
+  await run2('בורסה תמונה');
+  assert(!!sent.at(-1)?.image, 'בורסה תמונה לא עבד');
 });
 
 const failed = results.filter(([ok]) => !ok);

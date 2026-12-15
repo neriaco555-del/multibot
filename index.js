@@ -2054,8 +2054,7 @@ async function fireDueReminders(sock) {
 /** בונה טבלה ושולחת כטקסט מסודר בוואצאפ (תמונה רק אם ביקשו במפורש). */
 async function sendTableReply(sock, jid, request, context) {
   const reqText = String(request || '').trim();
-  const wantText = /(טקסט|text)$/i.test(reqText) || /^(טקסט|text)\b/i.test(reqText);
-  const wantImage = !wantText;
+  const wantImage = /(תמונה|image|כתמונה)/i.test(reqText);
   const cleanReq = reqText.replace(/^(?:תמונה|כתמונה|בתמונה|image|טקסט|text)\s*/i, '').replace(/\s+(?:טקסט|text)$/i, '').trim() || request;
   const tbl = await buildTable(cleanReq, context);
   const note = tbl.fromContext ? '' : '\n⚠️ הנתונים מהידע הכללי שלי — כדאי לוודא לפני שסומכים.';

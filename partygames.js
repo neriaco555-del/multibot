@@ -290,7 +290,11 @@ export function hangmanGuess(jid, sender, name, raw) {
 const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu;
 const HEB_RE = /[\u0590-\u05FF]/;
 
-const clean = (v) => String(v ?? '').replace(EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+const KEEP_EMOJI_RE = /[🪙💰💎📈📉➖]/u;
+const clean = (v) => String(v ?? '')
+  .replace(EMOJI_RE, (m) => (KEEP_EMOJI_RE.test(m) ? m : ''))
+  .replace(/\s+/g, ' ')
+  .trim();
 
 /** רוחב תצוגה — תווי מסגרת/עברית/לטינית = 1 */
 function dispLen(str) {
@@ -312,14 +316,14 @@ function cut(str, max) {
   }
   return out + '…';
 }
-const isNumeric = (v) => /^[-+]?[\d.,%/:₪$]*\d[\d.,%/:₪$]*$/.test(clean(v));
+const isNumeric = (v) => /^[-+]?[\d.,%/:₪$]*\d[\d.,%/:₪$]*$/.test(clean(v).replace(KEEP_EMOJI_RE, '').trim());
 
 /**
  * טבלת מונוספייס עם מסגרת — הדרך היחידה בוואצאפ לעמודות ישרות.
  * (וואצאפ לא תומך בטבלה מקורית; בלוק ``` מוצג בפונט ברוחב אחיד.)
  * שומר על ≤ 30 עמודות תצוגה כדי שלא יישבר במסך טלפון; אם אי אפשר — רשימת כרטיסים.
  */
-export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxInner = 32) {
+export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxInner = 46) {
   const headLine = `📊 *${clean(title) || 'הטבלה'}*`;
   const head = (headers || []).map(clean);
   const body = (rows || []).map((r) => (r || []).map(clean));

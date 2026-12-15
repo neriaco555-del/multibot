@@ -708,7 +708,7 @@ export async function handleWallet(ctx) {
     const s = load();
     const top = Object.entries(s.users).sort((a, b) => (b[1].coins || 0) - (a[1].coins || 0)).slice(0, 10);
     if (!top.length) return send('💰 עוד אין מטבעות לאף אחד — דברו בקבוצה כדי להרוויח!');
-    if (!/(טקסט|text)/i.test(full)) {
+    if (/(תמונה|image|כתמונה)/i.test(full)) {
       const rows = top.map(([dig, u], i) => [String(i + 1), String(u.name || dig.split('@')[0]), `🪙 ${fmt(u.coins)}`]);
       const ok = await sendTableImage(sock, jid, { title: '', headers: ['#', 'שם', 'מטבעות'], rows }, '🏆 *עשירי הבוט* (כל הקבוצות)');
       if (ok) return true;
@@ -926,7 +926,7 @@ export async function handleWallet(ctx) {
   if (/^(בורסה|מניות|market)(?:\s+(תמונה|image|כתמונה|טקסט|text))?$/i.test(full.trim())) {
     const list = groupStocks(jid).slice(0, 8);
     if (!list.length) return send('📈 עוד אין מניות בקבוצה — דברו קצת ואז נסו שוב.');
-    if (!/(טקסט|text)/i.test(full)) {
+    if (/(תמונה|image|כתמונה)/i.test(full)) {
       const rows = list.map((st) => {
         const diff = st.price - st.prevClose;
         const arrow = diff > 0 ? `+${fmt(diff)}` : diff < 0 ? `-${fmt(Math.abs(diff))}` : '0';
