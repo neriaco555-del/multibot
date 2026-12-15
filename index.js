@@ -71,6 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
+import { searchContacts, matchMention, contactCard, listContacts, findByNumber, contactsCount, saveGroupJid, savedGroupJid } from './contacts.js';
 import { agendaAdd, agendaText, agendaDone, agendaClear, addSuggestion, suggestionsText, voteSuggestion, inactiveText, pickMembers } from './club.js';
 import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable, calcExpr, ageInfo, daysUntil, wikiSummary } from './smart.js';
 import { guideText, privateMenu, backupNow, listBackups, restoreBackup, backupTick, summaryCfg, dailySummaryTick, addTempAdmin, tempAdminTick, trackTempAdminGroup, registerJoin, isNewbie, addToAlbum, albumItems, albumCount, weeklyTick } from './extras.js';
@@ -1771,7 +1772,7 @@ function closestCommand(word) {
   return null;
 }
 
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'דוח-שבועי', 'בחר', 'שיאים', 'סדר-יום', 'הצעה', 'הצעות', 'בעד', 'מי-לא-פעיל', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'דוח-שבועי', 'בחר', 'שיאים', 'אנשי-קשר', 'חפש-איש', 'כרטיס-איש', 'סדר-יום', 'הצעה', 'הצעות', 'בעד', 'מי-לא-פעיל', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -2121,6 +2122,26 @@ async function sendTableReply(sock, jid, request, context) {
   await sock.sendMessage(jid, { text: `${tableToWhatsAppText(tbl)}${note}` });
 }
 
+/** 📇 קבוצת אנשי הקשר — מזוהה מהקישור שנשלח ע"י הבעלים (פעם אחת, נשמר לקובץ). */
+const CONTACTS_INVITE = 'D8oEUIqTKMW4ptrz7YIGAF';
+let contactsJid = savedGroupJid();
+const contactsAutoAt = new Map();
+
+async function resolveContactsGroup(sock) {
+  if (contactsJid) return contactsJid;
+  try {
+    const info = await sock.groupGetInviteInfo(CONTACTS_INVITE);
+    if (info?.id) {
+      contactsJid = info.id;
+      saveGroupJid(info.id);
+      console.log(`📇 קבוצת אנשי הקשר זוהתה: ${info.id} (${info.subject || ''})`);
+    }
+  } catch (e) {
+    console.warn('contacts group resolve:', String(e?.message || e).slice(0, 120));
+  }
+  return contactsJid;
+}
+
 /** ⏳ תזכורות זמן לסקר טריוויה פעיל. */
 async function triviaTick(sock) {
   for (const jid of groupJids()) {
@@ -2418,6 +2439,10 @@ async function schedulerTick() {
     refreshLiveGroups(sock).catch(() => {});
     dealsTick(sock).catch((e) => console.warn('deals tick:', (e?.message || '').slice(0, 120)));
     maybeUpdateYtDlp().catch(() => {});
+    if (!globalThis.__contactsResolved) {
+      globalThis.__contactsResolved = true;
+      resolveContactsGroup(sock).catch(() => {});
+    }
     if (!globalThis.__instinctResolved) {
       globalThis.__instinctResolved = true;
       resolveInstinct(sock).catch(() => {});
@@ -4598,6 +4623,33 @@ async function handleChatMessage(sock, botJid, msg) {
               }
             }
             return;
+          }
+
+          // 📇 ספר אנשי קשר — רק בקבוצה שהוגדרה
+          if (contactsJid && remoteJid === contactsJid) {
+            const listM = text.match(/^(אנשי-קשר|רשימת-אנשים|אנשים|contacts)(?:\s+(\d{1,3}))?$/i);
+            if (listM) {
+              const r = listContacts(Number(listM[2] || 1));
+              await sock.sendMessage(remoteJid, { text: r.text });
+              return;
+            }
+            const findM = text.match(/^(חפש-איש|מצא-איש|מי-זה-באנשים|find-person)\s+([\s\S]+)$/i);
+            if (findM) {
+              const q = findM[2].trim();
+              const hits = searchContacts(q, 6);
+              if (!hits.length) {
+                await sock.sendMessage(remoteJid, { text: `🔍 לא מצאתי "${q}" בספר אנשי הקשר (${contactsCount()} רשומות).` });
+                return;
+              }
+              await sock.sendMessage(remoteJid, { text: hits.map((c) => contactCard(c)).join('\n\n') });
+              return;
+            }
+            const numM = text.match(/^(כרטיס-איש|איש|contact)\s+(\d{1,4})$/i);
+            if (numM) {
+              const c = findByNumber(numM[2]);
+              await sock.sendMessage(remoteJid, { text: c ? contactCard(c) : `לא מצאתי רשומה מספר ${numM[2]}.` });
+              return;
+            }
           }
 
           if (/^(זכור|תזכור-ש|learn)\s+(.+)$/is.test(text)) {
@@ -7284,6 +7336,19 @@ async function handleChatMessage(sock, botJid, msg) {
             await sock.sendMessage(remoteJid, { text: `🌍 *תרגום אוטומטי:*\n${await translateText(rawText, 'he')}` });
           } catch {}
           return;
+        }
+
+        // 📇 בקבוצת אנשי הקשר: כל מילה שנכתבת נבדקת מול הספר
+        if (contactsJid && remoteJid === contactsJid && !rawText.startsWith(prefix) && rawText.length <= 300) {
+          const last = contactsAutoAt.get(remoteJid) || 0;
+          if (Date.now() - last > 6000) {
+            const hits = matchMention(rawText, 2);
+            if (hits.length) {
+              contactsAutoAt.set(remoteJid, Date.now());
+              await sock.sendMessage(remoteJid, { text: hits.map((c) => contactCard(c)).join('\n\n') });
+              return;
+            }
+          }
         }
 
         // 🤔 פקודה לא מוכרת? מציעים את הקרובה ביותר
