@@ -234,9 +234,9 @@ export async function renderTablePng({ title, headers, rows }) {
     for (let c = 0; c < cols; c++) {
       const cellW = colW[c];
       const raw = shown(r[c], c);
-      const numeric = /^[\d.,%\s-]+$/.test(raw);
-      const alignEnd = c === 0 || !numeric;
+      const numeric = /^[\d.,%+\-\s]+$/.test(raw);
       const hasCoin = coinCols.has(c);
+      const alignEnd = hasCoin ? !numeric : true;
       const innerShift = hasCoin ? 34 : 0;
       const x = alignEnd ? xr - innerShift : xr - cellW + PAD / 2 + innerShift;
       wrapped[ri][c].forEach((line, li) => {

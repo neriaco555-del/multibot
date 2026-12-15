@@ -252,6 +252,27 @@ await checkAsync('טבלה כתמונה: PNG תקין עם עברית ומטבע
   assert(png.slice(1, 4).toString() === 'PNG', 'לא PNG');
 });
 
+await checkAsync('עשירים ובורסה: תמונה כברירת מחדל', async () => {
+  const sent = [];
+  const sock2 = { sendMessage: async (j, m) => { sent.push(m); } };
+  wallet.W(A).coins = 5000;
+  wallet.W(B).coins = 3000;
+  const run2 = (t) => wallet.handleWallet({
+    sock: sock2,
+    msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t } }, pushName: 'בודק' },
+    jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true,
+  });
+  await run2('עשירים');
+  assert(sent.at(-1)?.image, 'עשירים לא שלח תמונה');
+  await run2('עשירים טקסט');
+  assert(typeof sent.at(-1)?.text === 'string' && sent.at(-1).text.includes('עשירי'), 'עשירים טקסט לא עבד');
+  gdata(JID).points = { [A]: 400, [B]: 260 };
+  gdata(JID).names = { [A]: 'נריה', [B]: 'דנה' };
+  await run2('בורסה');
+  const last = sent.at(-1);
+  assert(!!last?.image, 'בורסה לא שלחה תמונה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

@@ -516,6 +516,18 @@ function walletText(w, { jid, userId, extra = '' } = {}) {
   return lines.join('\n');
 }
 
+/** שולח טבלה כתמונה; מחזיר false אם לא הצליח (ואז נופלים לטקסט). */
+async function sendTableImage(sock, jid, spec, caption) {
+  try {
+    const { renderTablePng } = await import('./assistant.js');
+    const png = await renderTablePng(spec);
+    await sock.sendMessage(jid, { image: png, caption });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /* ================= הפקודה המרכזית ================= */
 
 /**
@@ -692,17 +704,14 @@ export async function handleWallet(ctx) {
     return send(lines.join('\n'));
   }
 
-  if (/^(עשירים|rich|טבלת-מטבעות)(?:\s+(תמונה|image|כתמונה))?$/i.test(cmd)) {
+  if (/^(עשירים|rich|טבלת-מטבעות)(?:\s+(תמונה|image|כתמונה|טקסט|text))?$/i.test(full.trim())) {
     const s = load();
     const top = Object.entries(s.users).sort((a, b) => (b[1].coins || 0) - (a[1].coins || 0)).slice(0, 10);
     if (!top.length) return send('💰 עוד אין מטבעות לאף אחד — דברו בקבוצה כדי להרוויח!');
-    if (/\s(תמונה|image|כתמונה)$/i.test(cmd)) {
-      try {
-        const { renderTablePng } = await import('./assistant.js');
-        const rows = top.map(([dig, u], i) => [String(i + 1), String(u.name || dig.split('@')[0]), `🪙 ${fmt(u.coins)}`]);
-        const png = await renderTablePng({ title: '', headers: ['#', 'שם', 'מטבעות'], rows });
-        return await sock.sendMessage(jid, { image: png, caption: '🏆 *עשירי הבוט* (כל הקבוצות)' });
-      } catch {}
+    if (!/(טקסט|text)/i.test(full)) {
+      const rows = top.map(([dig, u], i) => [String(i + 1), String(u.name || dig.split('@')[0]), `🪙 ${fmt(u.coins)}`]);
+      const ok = await sendTableImage(sock, jid, { title: '', headers: ['#', 'שם', 'מטבעות'], rows }, '🏆 *עשירי הבוט* (כל הקבוצות)');
+      if (ok) return true;
     }
     const lines = top.map(([dig, u], i) => {
       const medal = ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
@@ -914,9 +923,19 @@ export async function handleWallet(ctx) {
   }
 
   /* --- 📈 בורסה / מניות --- */
-  if (/^(בורסה|מניות|market)$/i.test(cmd)) {
+  if (/^(בורסה|מניות|market)(?:\s+(תמונה|image|כתמונה|טקסט|text))?$/i.test(full.trim())) {
     const list = groupStocks(jid).slice(0, 8);
     if (!list.length) return send('📈 עוד אין מניות בקבוצה — דברו קצת ואז נסו שוב.');
+    if (!/(טקסט|text)/i.test(full)) {
+      const rows = list.map((st) => {
+        const diff = st.price - st.prevClose;
+        const arrow = diff > 0 ? `+${fmt(diff)}` : diff < 0 ? `-${fmt(Math.abs(diff))}` : '0';
+        return [String(st.name), `🪙 ${fmt(st.price)}`, arrow];
+      });
+      const ok = await sendTableImage(sock, jid, { title: '', headers: ['חבר', 'שער', 'שינוי'], rows },
+        `📈 *הבורסה של הקבוצה*\nלקנייה: ${prefix}קנה מניה @חבר <סכום> · אחזקות: ${prefix}המניות שלי`);
+      if (ok) return true;
+    }
     const lines = list.map((s, i) => {
       const diff = s.price - s.prevClose;
       const arrow = diff > 0 ? `📈 +${fmt(diff)}` : diff < 0 ? `📉 ${fmt(diff)}` : '➖ 0';
