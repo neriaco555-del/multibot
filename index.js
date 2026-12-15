@@ -4122,7 +4122,7 @@ async function handleChatMessage(sock, botJid, msg) {
           if (!/(@s\.whatsapp\.net|@lid)$/.test(remoteJid)) return;
           // 🎉 חינמי לגמרי — צ'אט פרטי פתוח לכולם, בלי שער מנויים
         }
-        if (!isGroupAllowed(remoteJid, isGroup) && remoteJid !== (config.MGMT_GROUP || '')) {
+        if (!isGroupAllowed(remoteJid, isGroup) && remoteJid !== (config.MGMT_GROUP || '') && remoteJid !== contactsJid) {
           try {
             const _sub = String(gdata(remoteJid).subject || '');
             const _k = String(remoteJid);
@@ -4563,7 +4563,7 @@ async function handleChatMessage(sock, botJid, msg) {
           text = stripBotName(text) || 'שלום';
           assistantAddressed = true;
           console.log(`🙋 פנייה בשם הבוט ב-${remoteJid}: "${text.slice(0, 40)}"`);
-        } else if (isGroup && !mentioned && !hasImage && !isReplyToBot(msg)) {
+        } else if (isGroup && remoteJid !== contactsJid && !mentioned && !hasImage && !isReplyToBot(msg)) {
           // חריג: הבעלים מהחשבון עצמו כותב "אמור ..." בקבוצת הניסוי — עובר גם בלי !
           if (msg.key.fromMe && remoteJid === TEST_GROUP_JID && /^אמור[\s-]+/i.test(text)) {
             console.log(`📣 אמור עצמי בקבוצת הניסוי (בלי קידומת)`);
@@ -7590,6 +7590,8 @@ async function handleChatMessage(sock, botJid, msg) {
               return;
             }
           }
+          // בקבוצת אנשי הקשר לא מפעילים שום מענה AI אוטומטי על טקסט חופשי
+          return;
         }
 
         // 🤔 פקודה לא מוכרת? מציעים את הקרובה ביותר
