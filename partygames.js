@@ -249,6 +249,7 @@ export function hangmanGuess(jid, sender, name, raw) {
       gd.hangman = null;
       saveStore();
       xpGain(jid, sender, name, 12);
+      import('./missions.js').then((m) => m.bumpMission(jid, sender, 'hangman')).catch(() => {});
       return { text: `🎉 *פיצוח!* ${name || 'שחקן'} ניחש/ה נכון: *${st.word}* (+12 XP)`, done: true, won: true };
     }
     return null; // משפט רגיל — לא מתייחסים

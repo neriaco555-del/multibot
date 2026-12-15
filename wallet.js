@@ -149,6 +149,11 @@ function addCoins(w, n, { toDaily = false } = {}) {
   return v;
 }
 
+/** הוספת מטבעות לשימוש מודולים אחרים (משימות/פרסים) */
+export function addCoinsPublic(w, n) {
+  return addCoins(w, n);
+}
+
 export function spend(w, n) {
   const v = Math.max(0, Math.round(n));
   if (!w || w.coins < v) return false;
@@ -719,6 +724,7 @@ export async function handleWallet(ctx) {
     const gift = Math.min(DAILY_MAX, DAILY_BASE + (w.streak - 1) * DAILY_STEP);
     w.lastDaily = now;
     addCoins(w, gift);
+    import('./missions.js').then((m) => m.bumpMission(jid, sender, 'daily')).catch(() => {});
     return send(`🎁 *מתנה יומית:* +${fmt(gift)} 🪙\n🔥 רצף: ${w.streak} (מחר: +${Math.min(DAILY_MAX, DAILY_BASE + w.streak * DAILY_STEP)})${note}\n🪙 יתרה: ${fmt(w.coins)}`);
   }
 
@@ -817,6 +823,7 @@ export async function handleWallet(ctx) {
     w.pet.lastFeed = now;
     w.pet.feeds = (w.pet.feeds || 0) + 1;
     w.pet.hunger = Math.min(100, (w.pet.hunger || 0) + 30);
+    import('./missions.js').then((m) => m.bumpMission(jid, sender, 'feed')).catch(() => {});
     const up = petAddXp(w.pet, 12);
     persist();
     return send(`🍖 ${w.pet.name} אכל/ה בשמחה!${up ? `\n⭐ עלייה לרמה ${w.pet.level}!` : ''}\n\n${petView(w.pet)}`);
@@ -859,6 +866,7 @@ export async function handleWallet(ctx) {
 
     addCoins(champ, reward);
     petAddXp(champ.pet, 25);
+    if (champ === w) import('./missions.js').then((m) => m.bumpMission(jid, sender, 'petfight')).catch(() => {});
     petAddXp(loser.pet, 8);
     w.pet.hunger = Math.max(0, (w.pet.hunger || 0) - 10);
     tw.pet.hunger = Math.max(0, (tw.pet.hunger || 0) - 10);

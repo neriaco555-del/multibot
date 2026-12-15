@@ -68,8 +68,10 @@ import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } f
 import { handleWallet, xpGain, xpMessage } from './wallet.js';
 import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText } from './partygames.js';
 import { locksTick, handleLocks } from './locks.js';
+import { missionsText, claimMission, bumpMission } from './missions.js';
+import { guideText, privateMenu, backupNow, listBackups, restoreBackup, backupTick, summaryCfg, dailySummaryTick, addTempAdmin, tempAdminTick, trackTempAdminGroup, registerJoin, isNewbie } from './extras.js';
 import { levelSticker, stickerInfo } from './levels.js';
-import { setXpNotifier, XP_PER_LEVEL, setIdentityResolver } from './wallet.js';
+import { setXpNotifier, XP_PER_LEVEL, setIdentityResolver, W } from './wallet.js';
 import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
@@ -1688,7 +1690,7 @@ const WORD2FEAT = {
   'עבודה': 'tools', 'עבודות': 'tools', 'jobs': 'tools',
 };
 // פקודות מטא/ניהול — תמיד פעילות (לא חלק מהפיצ'רים)
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -2311,6 +2313,9 @@ async function schedulerTick() {
     } catch {}
     checkBroadcastPolls(sock).catch(() => {});
     locksTick(sock).catch((e) => console.warn('locks tick:', String(e?.message || e).slice(0, 120)));
+    backupTick().catch((e) => console.warn('backup tick:', String(e?.message || e).slice(0, 100)));
+    dailySummaryTick(sock).catch((e) => console.warn('summary tick:', String(e?.message || e).slice(0, 100)));
+    tempAdminTick(sock).catch((e) => console.warn('temp admin tick:', String(e?.message || e).slice(0, 100)));
     fireDueReminders(sock).catch(() => {});
     tickGroupTools(sock).catch(() => {});
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
@@ -3374,6 +3379,7 @@ async function start() {
       })().catch(() => {});
       if (!isGroupAllowed(id, true)) { console.log('👥 skipped: group not allowed'); return; }
       if (action === 'add') {
+        for (const p of pids) { if (p) registerJoin(id, p); }
         const gd = gdata(id);
         if (!gd.toggles.welcome) { console.log('👥 skipped: welcome toggle off'); return; }
         let groupName = '';
@@ -3863,6 +3869,7 @@ async function handleChatMessage(sock, botJid, msg) {
           }
           if (rawText) logMessage(remoteJid, sender, msg.pushName || '', rawText);
           xpMessage(remoteJid, sender, msg.pushName || '');
+          bumpMission(remoteJid, sender, 'msg');
           // אנטי-ספאם שקט — רק מעקב, בלי להתערב בשיחה
           // (נשמר ב-msg._spam כדי שמצב "ספאם-קשוח" של מנהלים יוכל למחוק)
           // פקודות לא נספרות: משחקים/פקודות לגיטימיות לא יגרמו למחיקת ההודעה הבאה.
@@ -3882,6 +3889,7 @@ async function handleChatMessage(sock, botJid, msg) {
                 gd.trivia = null;
                 saveStore();
                 xpGain(remoteJid, sender, msg.pushName || '', 5);
+                bumpMission(remoteJid, sender, 'trivia');
                 await sock.sendMessage(remoteJid, { text: `🎉 *נכון מאוד!* התשובה: ${tr.correct}${tr.options ? `) ${tr.options[['א', 'ב', 'ג', 'ד'].indexOf(tr.correct)]}` : ''}\n+5 XP! (${(msg.pushName || 'שחקן')})` });
               } else if (!tr.answered.includes(sender)) {
                 tr.answered.push(sender);
@@ -4042,7 +4050,20 @@ async function handleChatMessage(sock, botJid, msg) {
                 };
                 if (phishingEnabled(remoteJid) && isSuspiciousLink(rawText)) { await punish('🎣', 'קישור חשוד (פישינג) נמחק.'); return; }
                 if (T.antiSticker && hasSticker) { await punish('🧷', 'סטיקר נמחק (סטיקרים אסורים בקבוצה).'); return; }
-                if (T.antilink && hasBlockedLink(rawText, gdMod.linkAllow)) { await punish('🔗', 'קישורים חסומים בקבוצה! ההודעה נמחקה.'); return; }
+                if (T.antilink && hasBlockedLink(rawText, gdMod.linkAllow)) {
+                  if (isNewbie(remoteJid, modSender, 24) && !isMuted(gdMod, modSender)) {
+                    await deleteMsg(sock, remoteJid, msg);
+                    muteUser(gdMod, modSender);
+                    saveStore();
+                    await sock.sendMessage(remoteJid, {
+                      text: `🚪 ${who} הצטרף/ה עכשיו ושלח/ה קישור — ההודעה נמחקה והמשתמש הושתק עד שמישהו מהמנהלים ישחרר.`,
+                      mentions: [modSender],
+                    });
+                    return;
+                  }
+                  await punish('🔗', 'קישורים חסומים בקבוצה! ההודעה נמחקה.');
+                  return;
+                }
                 if (T.anticurse && hasCurse(rawText, gdMod.curseExtra)) { await punish('🤬', 'שפה לא נאותה נמחקה.'); return; }
                 if (T.antispam && (msg._spam === 'flood' || msg._spam === 'links')) { await punish('🌊', msg._spam === 'links' ? 'ספאם קישורים נמחק!' : 'הצפת ספאם נמחקה!'); return; }
               }
@@ -4235,6 +4256,137 @@ async function handleChatMessage(sock, botJid, msg) {
             })(),
           }).catch((e) => (console.warn('locks:', String(e?.message || e).slice(0, 120)), false));
           if (_lOk) return;
+        }
+
+        // 📖 מדריך · 👤 תפריט פרטי · 💾 גיבוי · 📊 סיכום יומי · 🎖️ מנהל זמני
+        {
+          const isP = !isGroup;
+          const uMsgs = (t) => /^(מדריך|guide|מדריך-מלא|help-full)$/i.test(t);
+
+          if (uMsgs(text)) {
+            await sock.sendMessage(remoteJid, { text: guideText(prefix) });
+            return;
+          }
+
+          if (/^(משימות|missions|משימה-היום)$/i.test(text)) {
+            await sock.sendMessage(remoteJid, { text: missionsText(remoteJid, msg.key.participant || remoteJid, prefix) });
+            return;
+          }
+          {
+            const mm = text.match(/^משימה\s+(\d)$/);
+            if (mm) {
+              const res = claimMission(remoteJid, msg.key.participant || remoteJid, mm[1]);
+              await sock.sendMessage(remoteJid, {
+                text: res.ok ? `🎁 מימשת משימה! +${res.reward} 🪙 · יתרה: ${Number(res.coins).toLocaleString('he-IL')}` : `לא ניתן לממש: ${res.error}`,
+              });
+              return;
+            }
+          }
+
+          if (isP && !usedPrefix && /^(היי|הי|שלום|אהלן|הלו|התחל|start|menu|תפריט|בוקר טוב|ערב טוב|מה נשמע)[\s!.?]*$/i.test(text)) {
+            const uw = W(msg.key.participant || remoteJid, msg.pushName || '');
+            if (uw && !uw.dmGreeted) {
+              uw.dmGreeted = true;
+              await sock.sendMessage(remoteJid, { text: privateMenu(prefix, msg.pushName || '') });
+              return;
+            }
+          }
+          if (/^(תפריט-אישי|תפריט אישי|private-menu)$/i.test(text)) {
+            await sock.sendMessage(remoteJid, { text: privateMenu(prefix, msg.pushName || '') });
+            return;
+          }
+
+          if (/^(גיבוי-עכשיו|גבה-עכשיו|backup-now)$/i.test(text)) {
+            if (!isOwnerMsg(msg, remoteJid)) { await sock.sendMessage(remoteJid, { text: 'רק הבעלים.' }); return; }
+            const res = await backupNow('manual');
+            await sock.sendMessage(remoteJid, {
+              text: res.ok ? `💾 גיבוי נוצר: ${res.file} (${Math.round(res.size / 1024)}KB)` : `גיבוי נכשל: ${res.error}`,
+            });
+            return;
+          }
+          if (/^(גיבויים|backups)$/i.test(text)) {
+            if (!isOwnerMsg(msg, remoteJid)) { await sock.sendMessage(remoteJid, { text: 'רק הבעלים.' }); return; }
+            const list = listBackups();
+            await sock.sendMessage(remoteJid, {
+              text: list.length
+                ? `💾 *גיבויים אחרונים:*\n${list.slice(0, 10).map((b) => `• ${b.file} (${Math.round(b.size / 1024)}KB)`).join('\n')}\n\nלשחזור: ${prefix}שחזור <שם קובץ>`
+                : 'אין גיבויים עדיין.',
+            });
+            return;
+          }
+          {
+            const m = text.match(/^(שחזור|restore)\s+(\S+)$/i);
+            if (m) {
+              if (!isOwnerMsg(msg, remoteJid)) { await sock.sendMessage(remoteJid, { text: 'רק הבעלים.' }); return; }
+              const res = await restoreBackup(m[2].trim());
+              await sock.sendMessage(remoteJid, {
+                text: res.ok
+                  ? `♻️ שוחזרו: ${res.restored.join(', ')}\nכדי שהבוט יטען את הנתונים מחדש צריך הפעלה מחדש (הקבצים הישנים נשמרו עם סיומת .before-restore).`
+                  : `שחזור נכשל: ${res.error}`,
+              });
+              return;
+            }
+          }
+
+          {
+            const m = text.match(/^(סיכום-יומי|daily-summary)(?:\s+(\S+))?$/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              const cfg = summaryCfg(remoteJid);
+              const arg = (m[2] || '').trim();
+              const g = gdata('__global__');
+              if (!g.summaryJids || typeof g.summaryJids !== 'object') g.summaryJids = {};
+              if (/^(off|כבה|בטל)$/i.test(arg)) {
+                cfg.on = false;
+                delete g.summaryJids[remoteJid];
+                saveStore();
+                await sock.sendMessage(remoteJid, { text: '📊 הסיכום היומי כובה.' });
+                return;
+              }
+              if (/^\d{1,2}(:\d{2})?$/.test(arg)) {
+                const mins = (() => {
+                  const mm = arg.match(/^(\d{1,2})(?::(\d{2}))?$/);
+                  const h = +mm[1];
+                  const mi = +(mm[2] || 0);
+                  return h <= 23 && mi <= 59 ? h * 60 + mi : null;
+                })();
+                if (mins == null) { await sock.sendMessage(remoteJid, { text: `שעה לא תקינה. דוגמה: ${prefix}סיכום-יומי 21:00` }); return; }
+                cfg.on = true;
+                cfg.at = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+                g.summaryJids[remoteJid] = cfg.at;
+                saveStore();
+                await sock.sendMessage(remoteJid, { text: `📊 סיכום יומי יישלח כל יום ב-${cfg.at} ✅` });
+                return;
+              }
+              await sock.sendMessage(remoteJid, {
+                text: `📊 סיכום יומי: ${cfg.on ? `פעיל ב-${cfg.at}` : 'כבוי'}\nלהפעלה: ${prefix}סיכום-יומי 21:00 · לכיבוי: ${prefix}סיכום-יומי off`,
+              });
+              return;
+            }
+          }
+
+          {
+            const m = text.match(/^(קדם-זמני|tempadmin)(?:\s|$)/i);
+            if (m) {
+              if (!(await needAdmin())) return;
+              if (!(await needBotAdmin())) return;
+              const target = extractTarget(msg);
+              const mins = Number((text.match(/(\d{1,4})/) || [])[1] || 0);
+              if (!target || !mins) {
+                await sock.sendMessage(remoteJid, { text: `שימוש: ${prefix}קדם-זמני @חבר 30 (דקות)` });
+                return;
+              }
+              const res = await addTempAdmin(sock, remoteJid, target, mins, msg.key.participant || '');
+              if (!res.ok) { await sock.sendMessage(remoteJid, { text: `לא הצלחתי: ${res.error}` }); return; }
+              trackTempAdminGroup(remoteJid);
+              invalidateMeta(remoteJid);
+              await sock.sendMessage(remoteJid, {
+                text: `🎖️ @${String(target).split('@')[0]} קודם/ה למנהל ל-${mins} דקות — ההרשאה תוסר אוטומטית.`,
+                mentions: [target],
+              });
+              return;
+            }
+          }
         }
 
         // 🎯 טריוויה כסקר ואצאפ + 🪢 איש תלוי
