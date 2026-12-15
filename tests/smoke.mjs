@@ -274,6 +274,18 @@ await checkAsync('עשירים ובורסה: תמונה כברירת מחדל', 
   assert(!!sent.at(-1)?.image, 'בורסה תמונה לא עבד');
 });
 
+await checkAsync('היסטוריית ארנק: נרשמות תנועות', async () => {
+  const sent2 = [];
+  const sock3 = { sendMessage: async (j, m) => { sent2.push(m); } };
+  wallet.W(A).coins = 100;
+  wallet.W(A).log = [];
+  wallet.W(A).lastWork = 0;
+  await wallet.handleWallet({ sock: sock3, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: 'עבודה' } }, pushName: 'בודק' }, jid: JID, text: 'עבודה', prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  assert(Array.isArray(wallet.W(A).log) && wallet.W(A).log.length >= 1, 'לא נרשמה תנועה');
+  await wallet.handleWallet({ sock: sock3, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: 'היסטוריה' } }, pushName: 'בודק' }, jid: JID, text: 'היסטוריה', prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  assert(String(sent2.at(-1)?.text || '').includes('התנועות'), 'רשימת ההיסטוריה לא נשלחה');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

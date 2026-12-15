@@ -139,9 +139,17 @@ export function coinsOf(userId) {
   return w ? w.coins : 0;
 }
 
-function addCoins(w, n, { toDaily = false } = {}) {
+function note(w, delta, why) {
+  if (!w) return;
+  w.log = Array.isArray(w.log) ? w.log : [];
+  w.log.push({ at: Date.now(), d: Math.round(delta), why: String(why || '').slice(0, 40) });
+  if (w.log.length > 20) w.log = w.log.slice(-20);
+}
+
+function addCoins(w, n, why = '', { toDaily = false } = {}) {
   const v = Math.max(0, Math.round(n));
   if (!v) return 0;
+  note(w, v, why);
   w.coins += v;
   w.totalEarned = (w.totalEarned || 0) + v;
   if (toDaily) w.earnedToday = Math.min(DAILY_COIN_CAP, (w.earnedToday || 0) + v);
@@ -150,13 +158,14 @@ function addCoins(w, n, { toDaily = false } = {}) {
 }
 
 /** הוספת מטבעות לשימוש מודולים אחרים (משימות/פרסים) */
-export function addCoinsPublic(w, n) {
-  return addCoins(w, n);
+export function addCoinsPublic(w, n, why = '') {
+  return addCoins(w, n, why);
 }
 
-export function spend(w, n) {
+export function spend(w, n, why = '') {
   const v = Math.max(0, Math.round(n));
   if (!w || w.coins < v) return false;
+  note(w, -v, why);
   w.coins -= v;
   persist();
   return true;
@@ -209,7 +218,7 @@ export function xpGain(jid, userId, name, xp = 1) {
   } else if (lvl > w.levels[jid]) {
     const from = w.levels[jid];
     let bonus = 0;
-    for (let L = from + 1; L <= lvl; L++) bonus += addCoins(w, L * 15);
+    for (let L = from + 1; L <= lvl; L++) bonus += addCoins(w, L * 15, 'עלייה ברמה');
     w.levels[jid] = lvl;
     if (xpNotifier) {
       try {
@@ -225,7 +234,7 @@ export function xpGain(jid, userId, name, xp = 1) {
     w.xpCarry -= coins * XP_PER_COIN;
     const room = Math.max(0, DAILY_COIN_CAP - (w.earnedToday || 0));
     const give = Math.min(coins, room);
-    if (give > 0) addCoins(w, give, { toDaily: true });
+    if (give > 0) addCoins(w, give, 'רמת פעילות', { toDaily: true });
   }
   persist();
   return gave;
@@ -720,6 +729,18 @@ export async function handleWallet(ctx) {
     return send(`🏆 *עשירי הבוט* (כל הקבוצות)\n\n${lines.join('\n')}`);
   }
 
+  /* --- 📜 היסטוריית תנועות --- */
+  if (/^(היסטוריה|תנועות|היסטוריה-ארנק|history)$/i.test(cmd)) {
+    const log = Array.isArray(w.log) ? w.log.slice(-10).reverse() : [];
+    if (!log.length) return send('📜 עוד אין תנועות בארנק. נסה *יומי* או *עבודה*.');
+    const lines = log.map((e) => {
+      const t = new Date(e.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+      const sign = e.d > 0 ? '+' : '';
+      return `${e.d > 0 ? '🟢' : '🔴'} ${t} · ${sign}${fmt(e.d)} 🪙${e.why ? ` — ${e.why}` : ''}`;
+    });
+    return send(`📜 *10 התנועות האחרונות*\n\n${lines.join('\n')}\n\n🪙 יתרה: ${fmt(w.coins)}`);
+  }
+
   /* --- 🎁 יומי --- */
   if (/^(יומי|יומית|daily)$/i.test(cmd)) {
     const now = Date.now();
@@ -740,7 +761,7 @@ export async function handleWallet(ctx) {
 
     const gift = Math.min(DAILY_MAX, DAILY_BASE + (w.streak - 1) * DAILY_STEP);
     w.lastDaily = now;
-    addCoins(w, gift);
+    addCoins(w, gift, 'מתנה יומית');
     import('./missions.js').then((m) => m.bumpMission(jid, sender, 'daily')).catch(() => {});
     return send(`🎁 *מתנה יומית:* +${fmt(gift)} 🪙\n🔥 רצף: ${w.streak} (מחר: +${Math.min(DAILY_MAX, DAILY_BASE + w.streak * DAILY_STEP)})${note}\n🪙 יתרה: ${fmt(w.coins)}`);
   }
@@ -759,7 +780,7 @@ export async function handleWallet(ctx) {
     const [job, mult] = jobs[Math.floor(Math.random() * jobs.length)];
     const pay = Math.round((WORK_MIN + Math.random() * (WORK_MAX - WORK_MIN)) * mult);
     w.lastWork = now;
-    addCoins(w, pay);
+    addCoins(w, pay, 'עבודה');
     return send(`💼 עבדת כ${job} והרווחת *+${fmt(pay)}* 🪙\n🪙 יתרה: ${fmt(w.coins)}`);
   }
 
@@ -770,8 +791,8 @@ export async function handleWallet(ctx) {
     }
     w.lastWheel = Date.now();
     const r = Math.random();
-    if (r < 0.4) { const v = 20 + Math.floor(Math.random() * 80); addCoins(w, v); return send(`🎡 הגלגל נעצר על *${fmt(v)} 🪙*! 🎉\n🪙 יתרה: ${fmt(w.coins)}`); }
-    if (r < 0.6) { addCoins(w, 150); return send(`🎡 *+150 🪙!* סיבוב מוצלח 🎉\n🪙 יתרה: ${fmt(w.coins)}`); }
+    if (r < 0.4) { const v = 20 + Math.floor(Math.random() * 80); addCoins(w, v, 'גלגל'); return send(`🎡 הגלגל נעצר על *${fmt(v)} 🪙*! 🎉\n🪙 יתרה: ${fmt(w.coins)}`); }
+    if (r < 0.6) { addCoins(w, 150, 'גלגל'); return send(`🎡 *+150 🪙!* סיבוב מוצלח 🎉\n🪙 יתרה: ${fmt(w.coins)}`); }
     if (r < 0.75) { w.tickets += 1; persist(); return send(`🎡 זכית ב*כרטיס הגרלה* 🎟️ (יש ${w.tickets})`); }
     if (r < 0.85) { w.petFood += 1; persist(); return send(`🎡 זכית ב*אוכל לחיה* 🍖 (יש ${w.petFood})`); }
     if (r < 0.93) { w.shieldCharges += 1; persist(); return send(`🎡 זכית ב*מגן רצף* 🛡️ (יש ${w.shieldCharges})`); }
@@ -1111,7 +1132,7 @@ export async function handleWallet(ctx) {
     if (canonId(targetRaw) === senderDig) return send('🤝 אי אפשר להעביר לעצמך.');
     const tw = W(targetRaw);
     if (!tw) return send('🤝 לא זיהיתי את המקבל.');
-    if (!spend(w, amount)) return send(`🪙 אין לך ${fmt(amount)} (יש ${fmt(w.coins)}).`);
+    if (!spend(w, amount, 'קנייה')) return send(`🪙 אין לך ${fmt(amount)} (יש ${fmt(w.coins)}).`);
     addCoins(tw, amount);
     return send(`🤝 העברת *${fmt(amount)} 🪙* ל-@${canonId(targetRaw)}\n🪙 יתרה: ${fmt(w.coins)}`, [targetRaw]);
   }
