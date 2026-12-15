@@ -4367,6 +4367,24 @@ async function handleChatMessage(sock, botJid, msg) {
             return;
           }
 
+          // 🔎 עזרה ממוקדת — מחפש מילה במדריך
+          {
+            const hm = text.match(/^(עזרה|help|מדריך)\s+(.{2,30})$/i);
+            if (hm) {
+              const q = hm[2].trim().toLowerCase();
+              const hits = guideText(prefix)
+                .split('\n')
+                .filter((l) => /[•🎯🖼📜📋]/.test(l) && l.toLowerCase().includes(q))
+                .slice(0, 8);
+              await sock.sendMessage(remoteJid, {
+                text: hits.length
+                  ? `🔎 *מה שמצאתי על "${hm[2].trim()}":*\n\n${hits.join('\n')}\n\nלמדריך המלא: ${prefix}מדריך`
+                  : `🔎 לא מצאתי "${hm[2].trim()}" במדריך. נסה מילה אחרת, או ${prefix}מדריך למדריך המלא.`,
+              });
+              return;
+            }
+          }
+
           if (/^(מי-אמר|quote-quiz)$/i.test(text)) {
             const q = startQuoteQuiz(remoteJid);
             await sock.sendMessage(remoteJid, { text: q.ok ? q.text : `😕 ${q.error}` });
