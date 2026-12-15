@@ -597,6 +597,54 @@ export async function handleWallet(ctx) {
     return send(lines.join('\n'), target ? [target] : []);
   }
 
+  /* --- 📊 רמה — סטטיסטיקות מלאות שלי ושל החיה --- */
+  if (/^(רמה|רמות|level|סטטיסטיקות|סטטיסטיקה)$/i.test(cmd)) {
+    const targetRaw = extractTarget(msg);
+    const targetId = targetRaw || sender;
+    const tw = W(targetId);
+    if (!tw) return send('לא זיהיתי את המשתמש.');
+    const pts = Number(pointsFor(jid, targetId) || 0);
+    const lvl = levelFromPoints(pts);
+    const intoLevel = pts % XP_PER_LEVEL;
+    const need = XP_PER_LEVEL - intoLevel;
+    const msgs = weeklyMsgs(jid, canonId(targetId));
+    const rank = Object.entries(gdata(jid).points || {})
+      .map(([id, p]) => [canonId(id), Number(p) || 0])
+      .sort((a, b) => b[1] - a[1])
+      .findIndex(([id]) => id === canonId(targetId)) + 1;
+
+    const lines = [
+      `📊 *${tag(tw, tw.name)}*`,
+      '',
+      '*השחקן*',
+      `🏅 רמה *${lvl}* · ${fmt(pts)} XP`,
+      `📈 התקדמות: ${intoLevel}/${XP_PER_LEVEL} לרמה ${lvl + 1} (עוד ${need} XP)`,
+      `🪙 יתרה: ${fmt(tw.coins)} · הרווחת היום: ${fmt(tw.earnedToday)}/${DAILY_COIN_CAP}`,
+      `🔥 רצף יומי: ${tw.streak || 0}${tw.shieldCharges ? ` · 🛡️ מגנים: ${tw.shieldCharges}` : ''}`,
+      `💬 הודעות השבוע בקבוצה: ${msgs}${rank > 0 ? ` · מקום ${rank} בטבלה` : ''}`,
+      `🎯 אתגר שבועי: ${tw.weeks?.[jid]?.week === weekStr() ? tw.weeks[jid].n : 0}/50`,
+      tw.title || tw.emoji ? `🏷️ ${tw.title ? `תואר: ${tw.title}` : ''}${tw.emoji ? ` · ${tw.emoji}` : ''}` : '🏷️ אין תואר עדיין',
+    ];
+
+    if (tw.pet) {
+      const p = tw.pet;
+      const perLevel = PET_PER_LEVEL * (p.level || 1);
+      lines.push(
+        '',
+        '*החיה*',
+        `${PET_EMOJI[p.kind] || '🐾'} ${p.name} · רמה *${p.level || 1}*`,
+        `⭐ XP: ${p.xp || 0}/${perLevel} (עוד ${Math.max(0, perLevel - (p.xp || 0))} לרמה הבאה)`,
+        `🍖 שובע: ${Math.round(p.hunger || 0)}% · 🎾 שמחה: ${Math.round(p.joy || 0)}%`,
+        `💪 כוח בקרב: ${petPower(p)}`,
+        `🍽️ האכלות: ${p.feeds || 0}${p.lastFeed ? ` · האכלה אחרונה: ${dayStr(new Date(p.lastFeed))}` : ''}`,
+      );
+    } else {
+      lines.push('', '*החיה*', '🐾 אין חיה — אמץ עם *אמץ חתול מיצי* (300 🪙)');
+    }
+
+    return send(lines.join('\n'), targetRaw ? [targetRaw] : []);
+  }
+
   /* --- 🎒 תיק — מה יש לי בפנים --- */
   if (/^(תיק|inventory|bag)$/i.test(cmd)) {
     const lines = [`🎒 *התיק של ${tag(w)}*`, ''];
@@ -760,6 +808,7 @@ export async function handleWallet(ctx) {
     }
     w.petFood -= 1;
     w.pet.lastFeed = now;
+    w.pet.feeds = (w.pet.feeds || 0) + 1;
     w.pet.hunger = Math.min(100, (w.pet.hunger || 0) + 30);
     const up = petAddXp(w.pet, 12);
     persist();
