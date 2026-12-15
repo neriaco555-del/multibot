@@ -3281,7 +3281,7 @@ async function start() {
       if (!args[1]?.video) { console.log('📺 חסום (קבוצת שורטים): לא וידאו'); return Promise.resolve(undefined); }
       return rawSend(...args);
     }
-    if (String(args[0] || '').endsWith('@g.us') && !config.SEND_GROUPS.includes(String(args[0])) && !config.ALLOWED_GROUPS.includes(String(args[0])) && !isDealTarget(String(args[0])) && !isPublishGroup(String(args[0]))) {
+    if (String(args[0] || '').endsWith('@g.us') && String(args[0]) !== contactsJid && !config.SEND_GROUPS.includes(String(args[0])) && !config.ALLOWED_GROUPS.includes(String(args[0])) && !isDealTarget(String(args[0])) && !isPublishGroup(String(args[0]))) {
       console.log(`🔒 חסום: שליחה לקבוצה לא מוגדרת ${args[0]}`);
       return Promise.resolve(undefined);
     }
