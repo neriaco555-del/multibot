@@ -70,7 +70,8 @@ import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanAct
 import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing } from './social.js';
-import { tournamentText, tournamentTick, setTournament, tourCfg } from './tournament.js';
+import { tournamentText, tournamentTick, setTournament, tourCfg, userGains } from './tournament.js';
+import { rememberFact, recallFact, forgetFact, memoryText, memoryContext, startAiQuiz, answerAiQuiz, aiQuizOf, weeklySummary, parseDelimitedTable } from './smart.js';
 import { guideText, privateMenu, backupNow, listBackups, restoreBackup, backupTick, summaryCfg, dailySummaryTick, addTempAdmin, tempAdminTick, trackTempAdminGroup, registerJoin, isNewbie, addToAlbum, albumItems, albumCount } from './extras.js';
 import { levelSticker, stickerInfo } from './levels.js';
 import { setXpNotifier, XP_PER_LEVEL, setIdentityResolver, W } from './wallet.js';
@@ -454,6 +455,17 @@ const HELP_4 = `🚀 *מדריך מלא (חלק 4: קבוצה מתקדמת)*
 • הוספה: ${config.BOT_PREFIX}אירוע 25.12 מסיבת חנוכה
 • רשימה: ${config.BOT_PREFIX}אירועים (רק עתידיים, מסודר)
 • הרשמה: ${config.BOT_PREFIX}נרשם · ${config.BOT_PREFIX}בטל-הרשמה · ${config.BOT_PREFIX}מי-באים
+
+━━━━━━━━━━━━━━
+🧠 *זיכרון קבוצתי חכם*
+• ללמד עובדה: ${config.BOT_PREFIX}זכור וויפי = 12345678
+• שליפה: ${config.BOT_PREFIX}מה-זה וויפי · רשימה: ${config.BOT_PREFIX}זיכרון · מחיקה: ${config.BOT_PREFIX}שכח וויפי
+הבוט משתמש בעובדות האלה כשהוא עונה בקבוצה.
+
+━━━━━━━━━━━━━━
+❓ *חידון AI בכל נושא*
+${config.BOT_PREFIX}חידון-ai כדורגל — שאלה, 4 אפשרויות, הראשון שצודק מקבל 40 🪙
+📊 ${config.BOT_PREFIX}סיכום-שבוע — מי היה הכי פעיל ואיך נראית הקבוצה
 
 ━━━━━━━━━━━━━━
 🏆 *טורניר שבועי בין קבוצות*
@@ -1708,7 +1720,7 @@ const WORD2FEAT = {
   'עבודה': 'tools', 'עבודות': 'tools', 'jobs': 'tools',
 };
 // פקודות מטא/ניהול — תמיד פעילות (לא חלק מהפיצ'רים)
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -3921,6 +3933,11 @@ async function handleChatMessage(sock, botJid, msg) {
             saveStore();
             await sock.sendMessage(remoteJid, { text: `⏰ הזמן נגמר! התשובה הנכונה: ${tr.correct}` });
           }
+          // ❓ חידון AI — תשובה במספר
+          if (!rawText.startsWith(prefix) && /^[1-4]$/.test(String(rawText).trim()) && aiQuizOf(remoteJid)) {
+            const ar = answerAiQuiz(remoteJid, sender, msg.pushName || gd.names[sender] || '', String(rawText).trim());
+            if (ar) { await sock.sendMessage(remoteJid, { text: ar.text }); return; }
+          }
           // 🎤 חידון "מי אמר את זה" — תשובה במספר
           if (!rawText.startsWith(prefix) && /^[1-4]$/.test(String(rawText).trim()) && quizActive(remoteJid)) {
             const qr = quizAnswer(remoteJid, sender, String(rawText).trim());
@@ -4375,6 +4392,45 @@ async function handleChatMessage(sock, botJid, msg) {
                 console.warn('album send:', String(e?.message || e).slice(0, 100));
               }
             }
+            return;
+          }
+
+          if (/^(זכור|תזכור-ש|learn)\s+(.+)$/is.test(text)) {
+            const raw = text.replace(/^(זכור|תזכור-ש|learn)\s+/i, '');
+            const r = rememberFact(remoteJid, raw, msg.key.participant || remoteJid, msg.pushName || '');
+            await sock.sendMessage(remoteJid, {
+              text: r.ok ? `📌 שמתי בזיכרון: *${r.key}* → ${r.value}\nלשליפה: ${prefix}מה-זה ${r.key}` : `😕 ${r.error}`,
+            });
+            return;
+          }
+          if (/^(מה-זה|מה זה|מה-זה\?)\s+(.+)$/is.test(text)) {
+            const key = text.replace(/^(מה-זה|מה זה)\s*/i, '').replace(/\?$/, '').trim();
+            const f = recallFact(remoteJid, key);
+            await sock.sendMessage(remoteJid, {
+              text: f ? `📌 *${key}:* ${f.value}${f.name ? `\n(נרשם ע"י ${f.name})` : ''}` : `לא מצאתי "${key}" בזיכרון. ללמד אותי: ${prefix}זכור ${key} = ...`,
+            });
+            return;
+          }
+          if (/^(זיכרון|מה-אתה-זוכר|memory)$/i.test(text)) {
+            await sock.sendMessage(remoteJid, { text: memoryText(remoteJid) });
+            return;
+          }
+          if (/^(שכח|מחק-זיכרון)\s+(.+)$/is.test(text)) {
+            if (!(await needAdmin())) return;
+            const key = text.replace(/^(שכח|מחק-זיכרון)\s+/i, '').trim();
+            const ok = forgetFact(remoteJid, key);
+            await sock.sendMessage(remoteJid, { text: ok ? `🗑️ מחקתי את "${key}" מהזיכרון.` : `לא מצאתי "${key}".` });
+            return;
+          }
+          if (/^(חידון-ai|חידון\s+ai|ai-quiz)/i.test(text)) {
+            const topic = text.replace(/^(חידון-ai|חידון\s+ai|ai-quiz)\s*/i, '').trim();
+            await sendTyping(sock, remoteJid, 400);
+            const q = await startAiQuiz(remoteJid, topic).catch((e) => ({ ok: false, error: String(e?.message || e).slice(0, 60) }));
+            await sock.sendMessage(remoteJid, { text: q.ok ? q.text : `😕 ${q.error || 'לא הצלחתי'}` });
+            return;
+          }
+          if (/^(סיכום-שבוע|weekly)$/i.test(text)) {
+            await sock.sendMessage(remoteJid, { text: weeklySummary(remoteJid, userGains, prefix) });
             return;
           }
 
@@ -6827,6 +6883,11 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, { text: '📊 מה לשים בטבלה?' });
               return;
             }
+            const direct = parseDelimitedTable(reqTxt);
+            if (direct) {
+              await sock.sendMessage(remoteJid, { text: `${tableToWhatsAppText(direct)}\n\n(סידרתי את הטבלה ששלחת כמו שהיא — בלי AI)` });
+              return;
+            }
             ack(sock, msg, '⏳');
             await sendTyping(sock, remoteJid, 250);
             try {
@@ -6862,7 +6923,7 @@ async function handleChatMessage(sock, botJid, msg) {
               quoted: quotedText,
               thread: getThreadContext(),
               persona: gdata(remoteJid).personality || '',
-              extraSystem: assistantContext(remoteJid),
+              extraSystem: [assistantContext(remoteJid), memoryContext(remoteJid)].filter(Boolean).join('\n\n'),
               quality: q.length <= 240 ? 'fast' : 'smart',
               maxTokens: q.length <= 240 ? 700 : 1200,
             })) || '';
@@ -6906,7 +6967,7 @@ async function handleChatMessage(sock, botJid, msg) {
             thread: getThreadContext(),
             intent: aiIntent,
             persona: gdata(remoteJid).personality || '',
-            extraSystem: assistantContext(remoteJid),
+            extraSystem: [assistantContext(remoteJid), memoryContext(remoteJid)].filter(Boolean).join('\n\n'),
             quality: text.length <= 240 ? 'fast' : 'smart',
             maxTokens: text.length <= 240 ? 700 : 1200,
           })) || '';

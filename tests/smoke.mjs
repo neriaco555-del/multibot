@@ -201,6 +201,50 @@ await checkAsync('טורניר: דירוג בין קבוצות', async () => {
   tour.setTournament(JID, true);
 });
 
+await checkAsync('זיכרון קבוצתי: שמירה, שליפה, מחיקה', async () => {
+  const smart = await import('../smart.js');
+  const r = smart.rememberFact(JID, 'וויפי = 12345678', A, 'בודק');
+  assert(r.ok && r.key === 'וויפי', 'השמירה נכשלה');
+  assert(smart.recallFact(JID, 'וויפי').value === '12345678', 'השליפה נכשלה');
+  assert(smart.memoryContext(JID).includes('12345678'), 'ההקשר ל-AI ריק');
+  assert(smart.forgetFact(JID, 'וויפי') === true, 'המחיקה נכשלה');
+  assert(smart.rememberFact(JID, 'בלי מפריד').ok === false, 'קלט לא תקין התקבל');
+});
+
+await checkAsync('חידון AI: ניקוד ותשובה נכונה', async () => {
+  const smart = await import('../smart.js');
+  gdata(JID).aiQuiz = { q: 'מה הצבע של השמיים?', options: ['כחול', 'אדום', 'ירוק', 'צהוב'], answer: 0, at: Date.now(), answered: false };
+  const w0 = wallet.coinsOf(A);
+  const wrong = smart.answerAiQuiz(JID, A, 'בודק', '2');
+  assert(wrong && wrong.result === 'wrong', 'תשובה שגויה לא זוהתה');
+  const win = smart.answerAiQuiz(JID, A, 'בודק', '1');
+  assert(win && win.result === 'win', 'תשובה נכונה לא זוהתה');
+  assert(wallet.coinsOf(A) === w0 + 40, 'הפרס לא ניתן');
+  assert(smart.answerAiQuiz(JID, B, 'אחר', '1') === null, 'אפשר לענות פעמיים');
+});
+
+await checkAsync('סיכום שבועי', async () => {
+  const smart = await import('../smart.js');
+  const tour = await import('../tournament.js');
+  tour.ensureWeek();
+  gdata(JID).points[A] = (Number(gdata(JID).points[A]) || 0) + 15;
+  const txt = smart.weeklySummary(JID, tour.userGains, '!');
+  assert(txt.includes('סיכום השבוע'), 'הסיכום לא נבנה');
+  assert(txt.includes('נק׳'), 'אין נתוני פעילים');
+});
+
+check('טבלה מודבקת: זיהוי טקסט מופרד', () => {});
+await checkAsync('טבלה מודבקת: זיהוי וסידור', async () => {
+  const smart = await import('../smart.js');
+  const t = smart.parseDelimitedTable('מוצר | מחיר\nלחם | 12\nחלב | 7');
+  assert(t && t.headers.length === 2 && t.rows.length === 2, 'לא זוהתה טבלה עם |');
+  const csv = smart.parseDelimitedTable('name,age\nDana,30\nAvi,25');
+  assert(csv && csv.rows[1][0] === 'Avi', 'CSV לא זוהה');
+  const txt = smart.parseDelimitedTable('טבלה עם\tטאב\nעוד\tשורה');
+  assert(txt && txt.headers[1] === 'טאב', 'טאב לא זוהה');
+  assert(smart.parseDelimitedTable('סתם משפט אחד בלי טבלה') === null, 'זוהה false positive');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

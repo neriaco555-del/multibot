@@ -65,6 +65,16 @@ function gained(jid) {
   return sum;
 }
 
+/** צבירת הנקודות השבועית של כל חבר בקבוצה (ממוין). */
+export function userGains(jid) {
+  const db = load();
+  const base = db.baseline?.[jid] || {};
+  return Object.entries(gdata(jid).points || {})
+    .map(([u, p]) => ({ u, gained: Math.max(0, Number(p) - Number(base[u] || 0)) }))
+    .filter((r) => r.gained > 0)
+    .sort((a, b) => b.gained - a.gained);
+}
+
 export function groupTable(jids = groupJids, limit = 10) {
   return jids()
     .map((jid) => ({ jid, gained: gained(jid), members: Object.keys(gdata(jid).points || {}).length }))
