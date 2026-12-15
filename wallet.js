@@ -329,6 +329,17 @@ const PETS = ['חתול', 'כלב', 'ביצה', 'דרקון', 'שועל', 'ינ�
 const PET_EMOJI = { חתול: '🐱', כלב: '🐶', ביצה: '🥚', דרקון: '🐲', שועל: '🦊', ינשוף: '🦉', ארנב: '🐰' };
 const PET_PER_LEVEL = 100;
 
+const PET_MOVES = [
+  'מכה מהירה עם הכפה',
+  'זינוק מהפינה',
+  'נשיכה קטנה באוזן',
+  'תפיסה באמצע קפיצה',
+  'התחמקות ואז מהלומה',
+  'הצלפה בזנב',
+  'דחיפה עם הראש',
+  'גלגול מהיר вокруг היריב',
+];
+
 const petLabel = (p) => `${PET_EMOJI[p.kind] || '🐾'} *${p.name}* (${p.kind})`;
 const petPower = (p) => (p.level || 1) * 10 + Math.round((p.joy || 0) / 5) + Math.round((p.hunger || 0) / 5);
 
@@ -721,27 +732,44 @@ export async function handleWallet(ctx) {
   }
 
   if (/^(קרב חיות|pet-fight)$/i.test(full)) {
-    if (!w.pet) return send('🐾 אין לך חיה — *אמץ* קודם.');
+    if (!w.pet) return send('אין לך חיה — אמץ קודם.');
     const targetRaw = extractTarget(msg);
-    if (!targetRaw) return send(`🐾 שימוש: ${prefix}קרב חיות @חבר`);
+    if (!targetRaw) return send(`שימוש: ${prefix}קרב חיות @חבר`);
     const tw = W(targetRaw);
-    if (!tw?.pet) return send('🐾 ליריב אין חיה.');
+    if (!tw?.pet) return send('ליריב אין חיה.');
     const now = Date.now();
-    if (now - (w.lastPetFight || 0) < PET_FIGHT_MS) return send('🐾 הקרב הבא שלך בעוד כמה דקות.');
+    if (now - (w.lastPetFight || 0) < PET_FIGHT_MS) return send('הקרב הבא שלך בעוד כמה דקות.');
     w.lastPetFight = now;
+
     const p1 = petPower(w.pet) + Math.random() * 15;
     const p2 = petPower(tw.pet) + Math.random() * 15;
     const iWin = p1 >= p2;
     const champ = iWin ? w : tw;
-    addCoins(champ, 40);
+    const loser = iWin ? tw : w;
+    const reward = 20;
+
+    addCoins(champ, reward);
     petAddXp(champ.pet, 25);
+    petAddXp(loser.pet, 8);
     w.pet.hunger = Math.max(0, (w.pet.hunger || 0) - 10);
     tw.pet.hunger = Math.max(0, (tw.pet.hunger || 0) - 10);
     persist();
-    return send(
-      `🥊 *קרב חיות!*\n${PET_EMOJI[w.pet.kind]} ${w.pet.name} (כוח ${Math.round(p1)}) נגד ${PET_EMOJI[tw.pet.kind]} ${tw.pet.name} (כוח ${Math.round(p2)})\n\n🏆 המנצח: *${champ.pet.name}* — +40 🪙 ו-25 XP לחיה!`,
-      [targetRaw],
-    );
+
+    const pickMove = () => PET_MOVES[Math.floor(Math.random() * PET_MOVES.length)];
+    let first = pickMove();
+    let second = pickMove();
+    for (let i = 0; i < 6 && second === first; i++) second = pickMove();
+    const ownerName = (champ === w ? (w.name || 'אתה') : (tw.name || `@${digitsOf(targetRaw)}`));
+    const lines = [
+      '🥊 *קרב חיות!*',
+      `${PET_EMOJI[w.pet.kind] || '🐾'} ${w.pet.name} (רמה ${w.pet.level || 1}) נגד ${PET_EMOJI[tw.pet.kind] || '🐾'} ${tw.pet.name} (רמה ${tw.pet.level || 1})`,
+      '',
+      `⚡ ${champ.pet.name} פותח ב${first}`,
+      `💨 ${loser.pet.name} מנסה ${second} אבל מפספס`,
+      '',
+      `🏆 *${champ.pet.name} ניצח!* ${ownerName} קיבל +${reward} 🪙`,
+    ];
+    return send(lines.join('\n'), [targetRaw]);
   }
 
   /* --- ⚔️ דו-קרב טריוויה --- */
