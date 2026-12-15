@@ -597,6 +597,41 @@ export async function handleWallet(ctx) {
     return send(lines.join('\n'), target ? [target] : []);
   }
 
+  /* --- 🎒 תיק — מה יש לי בפנים --- */
+  if (/^(תיק|inventory|bag)$/i.test(cmd)) {
+    const lines = [`🎒 *התיק של ${tag(w)}*`, ''];
+    lines.push(`🍖 אוכל לחיה: *${w.petFood || 0}*`);
+    lines.push(`🧸 צעצוע לחיה: *${w.petToy || 0}*`);
+    lines.push(`🎟️ כרטיסי הגרלה: *${w.tickets || 0}*`);
+    lines.push(`🛡️ מגני רצף (יום חסד): *${w.shieldCharges || 0}*`);
+    if (w.doubleUntil > Date.now()) {
+      const mins = Math.ceil((w.doubleUntil - Date.now()) / 60000);
+      lines.push(`⚡ מכפיל XP פעיל: עוד ${mins} דק׳`);
+    } else {
+      lines.push('⚡ מכפיל XP: אין');
+    }
+    if (w.title) lines.push(`🏷️ תואר: *${w.title}*`);
+    if (w.emoji) lines.push(`😀 אימוג׳י: ${w.emoji}`);
+    if (w.pet) {
+      lines.push('', petView(w.pet));
+    } else {
+      lines.push('', '🐾 אין חיה — אמץ עם *אמץ חתול מיצי* (300 🪙)');
+    }
+    const holds = Object.entries(w.holdings || {}).filter(([k, v]) => k.startsWith(`${jid}|`) && v > 0);
+    if (holds.length) {
+      const list = groupStocks(jid);
+      const rows = holds.map(([k, shares]) => {
+        const dig = k.split('|')[1];
+        const st = list.find((x) => x.dig === dig);
+        const px = st?.price || stockPrice(jid, dig);
+        return `• ${st?.name || dig}: ${shares.toFixed(2)} מניות (${fmt(Math.round(shares * px))} 🪙)`;
+      });
+      lines.push('', '📈 *אחזקות בבורסה:*', ...rows);
+    }
+    lines.push('', `💰 יתרה: *${fmt(w.coins)}* 🪙`);
+    return send(lines.join('\n'));
+  }
+
   if (/^(עשירים|rich|טבלת-מטבעות)$/i.test(cmd)) {
     const s = load();
     const top = Object.entries(s.users).sort((a, b) => (b[1].coins || 0) - (a[1].coins || 0)).slice(0, 10);
