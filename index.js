@@ -3986,6 +3986,58 @@ async function handleChatMessage(sock, botJid, msg) {
           }
         }
 
+        // 📇 קבוצת אנשי הקשר — מענה בלעדי: חיפוש לפי שם/מילה/מספר, עם או בלי !
+        if (isGroup && contactsJid && remoteJid === contactsJid) {
+          try {
+            const _raw = String(getTextMessage(msg) || '').trim();
+            const q = _raw.replace(/^[!./]\s*/, '').trim();
+            if (q) {
+              const listM = q.match(/^(אנשי-קשר|רשימת-אנשים|אנשים|contacts)(?:\s+(\d{1,3}))?$/i);
+              if (listM) {
+                const r = listContacts(Number(listM[2] || 1));
+                await sock.sendMessage(remoteJid, { text: r.text });
+                return;
+              }
+              const findM = q.match(/^(חפש-איש|מצא-איש|חיפוש-איש|find-person)\s+([\s\S]+)$/i);
+              if (findM) {
+                const needle = findM[2].trim();
+                const hits = searchContacts(needle, 6);
+                await sock.sendMessage(remoteJid, {
+                  text: hits.length ? hits.map((c) => contactCard(c)).join('\n\n') : `🔍 לא מצאתי "${needle}" (${contactsCount()} רשומות).`,
+                });
+                return;
+              }
+              const numM = q.match(/^(כרטיס-איש|איש|contact)\s+(\d{1,4})$/i);
+              if (numM) {
+                const c = findByNumber(numM[2]);
+                await sock.sendMessage(remoteJid, { text: c ? contactCard(c) : `לא מצאתי רשומה ${numM[2]}.` });
+                return;
+              }
+              const last = contactsAutoAt.get(remoteJid) || 0;
+              if (Date.now() - last > 2500) {
+                const runs = (q.match(/\+?\d[\d\-\s()]{6,18}\d/g) || []).map((x) => x.replace(/\D/g, '')).filter((d) => d.length >= 7);
+                for (const d of runs) {
+                  const byNum = searchContacts(d, 3);
+                  if (byNum.length) {
+                    contactsAutoAt.set(remoteJid, Date.now());
+                    await sock.sendMessage(remoteJid, { text: byNum.map((c) => contactCard(c)).join('\n\n') });
+                    return;
+                  }
+                }
+                const hits = matchMention(q, 3);
+                if (hits.length) {
+                  contactsAutoAt.set(remoteJid, Date.now());
+                  await sock.sendMessage(remoteJid, { text: hits.map((c) => contactCard(c)).join('\n\n') });
+                  return;
+                }
+              }
+            }
+          } catch (e) {
+            console.warn('contacts group:', String(e?.message || e).slice(0, 120));
+          }
+          return;
+        }
+
         // 🕯️ שבת: דממה מוחלטת (קבוצה נעולה + שום תגובה) — חוץ מבעלים
         {
           const shAct = shabbatActive();
