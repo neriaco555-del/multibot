@@ -878,7 +878,13 @@ export async function handleWallet(ctx) {
 
   /* --- 🐾 חיות --- */
   if (/^(אמץ|adopt)$/i.test(cmd)) {
-    if (w.pet) return send(`🐾 כבר יש לך ${petLabel(w.pet)} — ${prefix}החיה שלי`);
+    if (w.pet) {
+      return send(
+        `🐾 כבר יש לך ${petLabel(w.pet)} — ${prefix}החיה שלי\n\n` +
+        `רוצה להחליף לחיה אחרת?\n1️⃣ ${prefix}הסר חיה — משחרר את החיה הנוכחית\n2️⃣ ${prefix}אמץ <סוג> <שם> — מאמץ חדשה (${ADOPT_COST} 🪙)\n\n` +
+        `שים לב: האימוץ עולה ${ADOPT_COST} 🪙 והרמה והניסיון של החיה הישנה לא עוברים.`,
+      );
+    }
     const parts = rest.split(/\s+/).filter(Boolean);
     const kindRaw = parts[0] || '';
     const kind = PETS.find((p) => p === kindRaw || kindRaw.includes(p));
@@ -889,6 +895,14 @@ export async function handleWallet(ctx) {
     w.pet = { kind, name: name.slice(0, 20), level: 1, xp: 0, hunger: 60, joy: 60, born: Date.now() };
     persist();
     return send(`🎉 אימצת ${PET_EMOJI[kind]} *${w.pet.name}*!\nהאכל עם *האכל*, שחק עם *שחק עם החיה*, ואתגר אחרים ב-*קרב חיות*.\n\n${petView(w.pet)}`);
+  }
+
+  if (/^(הסר חיה|הסרת חיה|שחרר חיה|release-pet)$/i.test(full.trim())) {
+    if (!w.pet) return send(`🐾 אין לך חיה עכשיו — ${prefix}אמץ חתול מיצי (${ADOPT_COST} 🪙)`);
+    const was = petLabel(w.pet);
+    delete w.pet;
+    persist();
+    return send(`👋 שחררת את ${was}.\nאפשר לאמץ חדשה: ${prefix}אמץ כלב רוקי (${ADOPT_COST} 🪙)`);
   }
 
   if (/^(החיה שלי|החיה|חיה|my-pet)$/i.test(full)) {

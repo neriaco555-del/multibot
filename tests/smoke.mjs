@@ -398,6 +398,22 @@ await checkAsync('היכל תהילה ובחירת חבר אקראי', async () 
   assert(club.pickMembers([], 2).length === 0, 'רשימה ריקה לא טופלה');
 });
 
+await checkAsync('חיה: אימוץ, החלפה והסרה', async () => {
+  const sentP = [];
+  const sockP = { sendMessage: async (j, m) => { sentP.push(m.text || ''); } };
+  const runP = (t) => wallet.handleWallet({ sock: sockP, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  wallet.W(A).coins = 2000;
+  wallet.W(A).pet = null;
+  await runP('אמץ חתול מיצי');
+  assert(wallet.W(A).pet && wallet.W(A).pet.kind === 'חתול', 'האימוץ נכשל');
+  await runP('אמץ כלב רוקי');
+  assert(String(sentP.at(-1)).includes('כבר יש לך') && String(sentP.at(-1)).includes('הסר חיה'), 'לא הוצעה החלפה');
+  await runP('הסר חיה');
+  assert(!wallet.W(A).pet && String(sentP.at(-1)).includes('שחררת'), 'ההסרה נכשלה');
+  await runP('אמץ כלב רוקי');
+  assert(wallet.W(A).pet && wallet.W(A).pet.kind === 'כלב', 'האימוץ אחרי ההסרה נכשל');
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);
