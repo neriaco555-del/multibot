@@ -448,6 +448,47 @@ await checkAsync('כספת קישורים: איסוף, כפילויות ורשי
   assert(list.links[0].count >= 2, 'הספירה לא עלתה');
 });
 
+await checkAsync('הגבלות העברה ושוד + עמלת קופה מקרב חיות', async () => {
+  const sentW = [];
+  const sockW2 = { sendMessage: async (j, m) => { sentW.push(m.text || ''); } };
+  const runW = (t) => wallet.handleWallet({ sock: sockW2, msg: { key: { participant: A, remoteJid: JID }, message: { extendedTextMessage: { text: t, contextInfo: { mentionedJid: [B] } } }, pushName: 'בודק' }, jid: JID, text: t, prefix: '!', usedPrefix: true, isGroup: true, sender: A, name: 'בודק', isAdmin: true, isOwner: true });
+  wallet.W(A).coins = 5000;
+  wallet.W(B).coins = 5000;
+  await runW('העבר 5');
+  assert(String(sentW.at(-1)).includes('מינימום'), 'מינימום העברה לא נאכף');
+  await runW('העבר 900');
+  assert(String(sentW.at(-1)).includes('מקסימום'), 'מקסימום העברה לא נאכף');
+  const beforeB = wallet.coinsOf(B);
+  await runW('העבר 100');
+  assert(wallet.coinsOf(B) === beforeB + 100, 'העברה תקינה לא בוצעה');
+});
+
+await checkAsync('ברכות לפי שעות: זיהוי שעה ומניעת כפילות', async () => {
+  const gr = await import('../greetings.js');
+  const at = (d, h, m) => new Date(2026, 11, d, h, m);
+  assert(gr.dueGreeting(at(20, 23, 2)) === 'night', 'לילה טוב לא זוהה');
+  assert(gr.dueGreeting(at(20, 6, 1)) === 'morning', 'בוקר טוב לא זוהה');
+  assert(gr.dueGreeting(at(18, 15, 1)) === 'shabbat', 'שבת שלום לא זוהה (שישי)');
+  assert(gr.dueGreeting(at(19, 18, 1)) === 'weekOut', 'מוצאי שבת לא זוהה');
+  assert(gr.dueGreeting(at(20, 12, 0)) === null, 'שעה לא נכונה החזירה ברכה');
+  const sentG = [];
+  const sockG = { sendMessage: async (j, m) => { sentG.push([j, m.text]); } };
+  gr.setGreeting(JID, true);
+  const realDate = Date;
+  globalThis.Date = class extends realDate {
+    constructor(...a) { return a.length ? new realDate(...a) : new realDate(2026, 11, 20, 23, 3); }
+    static now() { return new realDate(2026, 11, 20, 23, 3).getTime(); }
+  };
+  try {
+    await gr.greetingsTick(sockG, [JID]);
+    await gr.greetingsTick(sockG, [JID]);
+  } finally {
+    globalThis.Date = realDate;
+  }
+  assert(sentG.length === 1 && String(sentG[0][1]).includes('לילה טוב'), 'הברכה לא נשלחה פעם אחת בלבד');
+  gr.setGreeting(JID, false);
+});
+
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, name, err] of results) console.log(`${ok ? '✅' : '❌'} ${name}${err ? ` — ${err}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} עברו`);

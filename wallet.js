@@ -23,7 +23,11 @@ import { extractTarget } from './admin.js';
 /* ================= קבועים ================= */
 
 export const XP_PER_COIN = 5;
-export const DAILY_COIN_CAP = 250;
+export const TRANSFER_MIN = 10;
+const TRANSFER_MAX = 500;
+const ROB_MAX = 500;
+const PET_FIGHT_FEE_MAX = 50;
+const DAILY_COIN_CAP = 250;
 export const XP_PER_LEVEL = 50;
 
 const DAILY_BASE = 100;
@@ -969,6 +973,11 @@ export async function handleWallet(ctx) {
     const reward = 20;
 
     addCoins(champ, reward);
+    const fee = Math.max(5, Math.min(PET_FIGHT_FEE_MAX, Math.round(reward * 0.1)));
+    if (champ.coins >= fee) {
+      spend(champ, fee, 'עמלת קופה מקרב חיות');
+      addTreasury(jid, fee);
+    }
     petAddXp(champ.pet, 25);
     if (champ === w) import('./missions.js').then((m) => m.bumpMission(jid, sender, 'petfight')).catch(() => {});
     petAddXp(loser.pet, 8);
@@ -1194,7 +1203,9 @@ export async function handleWallet(ctx) {
   if (/^(העבר|שלח-כסף|pay)$/i.test(cmd)) {
     const targetRaw = extractTarget(msg);
     const amount = argNum();
-    if (!targetRaw || !amount) return send(`🤝 שימוש: ${prefix}העבר @חבר 100`);
+    if (!targetRaw || !amount) return send(`🤝 שימוש: ${prefix}העבר @חבר 100 (בין ${TRANSFER_MIN} ל-${TRANSFER_MAX} 🪙)`);
+    if (amount < TRANSFER_MIN) return send(`🤝 מינימום העברה ${TRANSFER_MIN} 🪙.`);
+    if (amount > TRANSFER_MAX) return send(`🤝 מקסימום העברה ${TRANSFER_MAX} 🪙 בשליחה אחת.`);
     if (canonId(targetRaw) === senderDig) return send('🤝 אי אפשר להעביר לעצמך.');
     const tw = W(targetRaw);
     if (!tw) return send('🤝 לא זיהיתי את המקבל.');
@@ -1213,7 +1224,7 @@ export async function handleWallet(ctx) {
     const tw = W(targetRaw);
     if (!tw || tw.coins < 20) return send(`🥷 ל-@${canonId(targetRaw)} אין מה לגנוב 😅`, [targetRaw]);
     if (Math.random() < 0.45) {
-      const loot = Math.max(5, Math.round(tw.coins * (0.1 + Math.random() * 0.2)));
+      const loot = Math.min(ROB_MAX, Math.max(5, Math.round(tw.coins * (0.1 + Math.random() * 0.2))));
       spend(tw, loot);
       addCoins(w, loot);
       return send(`🥷 השוד הצליח! *${fmt(loot)} 🪙* מ-@${canonId(targetRaw)} 💰`, [targetRaw]);
@@ -1225,7 +1236,7 @@ export async function handleWallet(ctx) {
   }
 
   if (/^(קופה|treasury)$/i.test(cmd)) {
-    return send(`🏦 *קופת הקבוצה:* ${fmt(treasury(jid))} 🪙\nמתמלאת מאחוז מכל דו-קרב.`);
+    return send(`🏦 *קופת הקבוצה:* ${fmt(treasury(jid))} 🪙\nמתמלאת מעמלות של קרבות חיות ודו-קרב.`);
   }
 
   return false;

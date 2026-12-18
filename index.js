@@ -71,6 +71,7 @@ import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
 import { tournamentText, tournamentTick, setTournament, tourCfg, userGains, ensureWeek } from './tournament.js';
+import { greetingsTick, greetingOn, setGreeting, setGreetingGlobal, greetingStatus } from './greetings.js';
 import { captureLinks, backfillFromStore as backfillLinks, listLinks, linksCount, validateLinks, syncGroupInvites, listGroupInvites } from './linkvault.js';
 import { searchContacts, matchMention, contactCard, listContacts, findByNumber, contactsCount, saveGroupJid, savedGroupJid } from './contacts.js';
 import { agendaAdd, agendaText, agendaDone, agendaClear, addSuggestion, suggestionsText, voteSuggestion, inactiveText, pickMembers } from './club.js';
@@ -1773,7 +1774,7 @@ function closestCommand(word) {
   return null;
 }
 
-const META_ALWAYS = new Set(['עזרה', 'תפריט', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'דוח-שבועי', 'בחר', 'שיאים', 'אנשי-קשר', 'חפש-איש', 'כרטיס-איש', 'סדר-יום', 'הצעה', 'הצעות', 'בעד', 'מי-לא-פעיל', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
+const META_ALWAYS = new Set(['עזרה', 'תפריט', 'פקודות', 'help', 'menu', 'התחל', 'start', 'מדריך', 'מדריך-מלא', 'guide', 'מצב', 'status', 'id', 'מזהה', 'מנהלים', 'מנהלים-רשימה', 'רשימת-מנהלים', 'אדמין', 'ניהול', 'admin', 'הגדרות', 'הגדרות-ניהול', 'settings', 'מנוע', 'קישורים', 'אנטי-קישורים', 'antilink', 'סטיקרים', 'אנטי-סטיקר', 'antisticker', 'קישורים-מותרים', 'לינקים-מותרים', 'linkallow', 'שומר', 'שומר-ai', 'aiguard', 'קללות', 'אנטי-קללות', 'סינון-קללות', 'מילה-אסורה', 'מחק-מילה', 'מילים-אסורות', 'רשימה-אסורה', 'ספאם-קשוח', 'אנטי-ספאם', 'ברוכים', 'ברוכים-הבאים', 'מענק-הצטרפות', 'welcome', 'חוקים', 'rules', 'תייג', 'כולם', 'tagall', 'אזהרה', 'אזהרות', 'נקה-אזהרות', 'נקה-אזהרה', 'שחרר', 'מושתקים', 'קיק', 'kick', 'קדם', 'promote', 'הורד-ניהול', 'הסר-ניהול', 'demote', 'נעל', 'lock', 'פתח', 'unlock', 'שם', 'תיאור', 'תיאור-קבוצה', 'נקה', 'מחק-תשובה', 'מחק', 'מחק-הודעה', 'delete', 'סטטוס-קבוצה', 'השתק', 'השתק-בוט', 'כבה-בוט', 'כבה', 'הדלק-בוט', 'הדלק', 'mute-bot', 'mute', 'אוטו-תמלול', 'תמלול-בלבד', 'פתח-בוט', 'בוט-פתח', 'unmute-bot', 'unmute', 'פרו', 'pro', 'פרו-בטל', 'פרו-ביטול', 'pro-cancel', 'פרו-מצב', 'מצב-פרו', 'פרו-סטטוס', 'סטטוס-פרו', 'pro-status', 'מנויים', 'מנוי-רשימה', 'pro-list', 'הורד', 'קבוצות', 'רשימת-קבוצות', 'groups', 'לקבוצה', 'לקבוצת', 'לקבוץ', 'togroup', 'מערכת', 'סטטוס-מערכת', 'system', 'לוג', 'יומן-מערכת', 'log', 'logs', 'גיבוי', 'גבה', 'backup', 'שם-בוט', 'botname', 'קידומת', 'פרפיקס', 'prefix', 'הפעל-מחדש', 'ריסטארט', 'restart', 'הצטרף', 'הצטרפות', 'join', 'אשר', 'אשר-קבוצה', 'approve', 'בטל-אישור', 'בטל-אישור-קבוצה', 'unapprove', 'עזוב', 'עזוב-קבוצה', 'leave', 'זהה', 'זיהוי', 'מי-זה', 'truecaller', 'tc', 'זהה-התחבר', 'זיהוי-התחבר', 'tc-login', 'זהה-קוד', 'זיהוי-קוד', 'tc-code', 'זהה-נתק', 'זיהוי-נתק', 'tc-logout', 'מי-צפה', 'מי-צפו', 'צפו', 'צפיות', 'סטטוס-צפיות', 'מי-ראה', 'status-views', 'נקה-צפיות', 'אפס-צפיות', 'נקה-צפיה', 'אנשי-קשר', 'רשימת-קשר', 'my-contacts', 'מי-שמר-אותי', 'מי-שמר', 'בדיקת-שמירה', 'בדוק-שמירה', 'בדוק-שמר', 'סריקה-עמוקה', 'סריקה-מעמיקה', 'deep-scan', 'אמור', 'אמור-בניסוי', 'כבוט', 'בתור-הבוט', 'as-bot', 'ערוץ-עוקבים', 'ערוץ', 'עוקבים', 'עוקבי-ערוץ', 'channel', 'me-התחבר', 'me-חבר', 'me-login', 'me-קוד', 'me-code', 'me-נתק', 'me-logout', 'me-מצב', 'me-סטטוס', 'me-status', 'me-זהה', 'me-זיהוי', 'me-search', 'ארנק', 'wallet', 'יתרה', 'כסף', 'תיק', 'inventory', 'רמה', 'רמות', 'level', 'סטטיסטיקות', 'גיבוי-עכשיו', 'גיבויים', 'שחזור', 'סיכום-יומי', 'קדם-זמני', 'תפריט-אישי', 'משימות', 'משימה', 'מי-אמר', 'אירוע', 'אירועים', 'נרשם', 'בטל-הרשמה', 'מי-באים', 'תפריט', 'מדריך', 'עשירים', 'rich', 'יומי', 'יומית', 'daily', 'עבודה', 'work', 'גלגל', 'wheel', 'מזל', 'חנות', 'shop', 'קנה', 'buy', 'העבר', 'pay', 'transfer', 'שלח-כסף', 'בורסה', 'השקעה', 'invest', 'דו-קרב', 'duel', 'קבל', 'accept', 'שוד', 'rob', 'ליגה', 'league', 'אתגר', 'challenge', 'טבלת-מטבעות', 'פרופיל', 'profile', 'כרטיס', 'אמץ', 'adopt', 'החיה', 'החיה-שלי', 'האכל', 'feed', 'שחק', 'play', 'קרב-חיות', 'pet-fight', 'מניות', 'המניות', 'קנה-מניה', 'מכור-מניה', 'השקעה', 'invest', 'קופה', 'treasury', 'קופה-יעד', 'הפקד', 'קופה-סגור', 'אלבום', 'גלריה', 'שמור', 'טורניר', 'דוח-קבוצה', 'היסטוריה', 'חשב', 'גיל', 'ימים-עד', 'מידע', 'ויקי', 'כרטיס', 'פרופיל-קבוצה', 'קישורים', 'שמור-קישור', 'מחק-קישור', 'דוח-שבועי', 'ברכות', 'סגור', 'בחר', 'שיאים', 'אנשי-קשר', 'חפש-איש', 'כרטיס-איש', 'סדר-יום', 'הצעה', 'הצעות', 'בעד', 'מי-לא-פעיל', 'זכור', 'מה-זה', 'זיכרון', 'שכח', 'חידון-ai', 'סיכום-שבוע', 'ליגה-חלוקה', 'מקבל', 'מסרב', 'מאשים', 'rich', 'נעילות', 'נעילה', 'נעילה-לילה', 'נעל-עכשיו', 'פתח-עכשיו', 'lock', 'night-lock', 'locks']);
 const featLabel = (f) => (FEATURES.find((x) => x[0] === f) || [])[1] || f;
 function isFeatureOn(gd, feat) {
   return ((gd && gd.features) || {})[feat] !== false;
@@ -2485,6 +2486,7 @@ async function schedulerTick() {
     triviaTick(sock).catch(() => {});
     linksValidateTick(sock).catch(() => {});
     groupInvitesTick(sock).catch(() => {});
+    greetingsTick(sock, Object.keys(knownGroupsNow()).filter((j) => j.endsWith('@g.us'))).catch(() => {});
     fireDueReminders(sock).catch(() => {});
     tickGroupTools(sock).catch(() => {});
     // 🛒 רענון רשימת הקבוצות החיות (פעם ב-6 שעות) + דילים אוטומטיים (פעם בדקה)
@@ -4684,7 +4686,7 @@ async function handleChatMessage(sock, botJid, msg) {
         // 📖 מדריך · 👤 תפריט פרטי · 💾 גיבוי · 📊 סיכום יומי · 🎖️ מנהל זמני
         {
           const isP = !isGroup;
-          const uMsgs = (t) => /^(מדריך|guide|מדריך-מלא|help-full)$/i.test(t);
+          const uMsgs = (t) => /^(מדריך|פקודות|guide|מדריך-מלא|help-full)$/i.test(t);
 
           if (uMsgs(text)) {
             await sock.sendMessage(remoteJid, { text: guideText(prefix) });
@@ -5044,6 +5046,45 @@ async function handleChatMessage(sock, botJid, msg) {
           if (/^(סיכום-שבוע|weekly)$/i.test(text)) {
             await sock.sendMessage(remoteJid, { text: weeklySummary(remoteJid, userGains, prefix) });
             return;
+          }
+
+          {
+            const m = text.match(/^(סגור|שקט|ששש)$/i);
+            if (m) {
+              const gd = gdata(remoteJid);
+              if (isGroup && !(await needAdmin())) return;
+              gd.botMutedUntil = Date.now() + 5 * 60 * 1000;
+              saveStore();
+              await sock.sendMessage(remoteJid, { text: '🔇 סגור — לא אכתוב כאן 5 דקות. לחזרה: !פתח-בוט (או פשוט תכתבו לי שוב)' });
+              return;
+            }
+          }
+          {
+            const m = text.match(/^(ברכות|ברכות-זמנים|greetings)\s*[:\-]?\s*(on|off|הפעל|כבה|הכל)?$/i);
+            if (m) {
+              const arg = (m[2] || '').toLowerCase();
+              if (!arg) {
+                const stt = greetingStatus(remoteJid);
+                await sock.sendMessage(remoteJid, {
+                  text: `⏰ ברכות לפי שעות: *${stt.on ? 'פעיל ✅' : 'כבוי'}*${stt.global ? ' (גלובלי)' : ''}\n🌙 23:00 לילה טוב · ☀️ 06:00 בוקר טוב · 🕯️ שישי 15:00 שבת שלום · ✨ שבת 18:00 מוצאי שבוע טוב\n\n${prefix}ברכות on / off${isOwnerMsg(msg, remoteJid) ? ` · ${prefix}ברכות הכל — לכל הקבוצות` : ''}`,
+                });
+                return;
+              }
+              const on = /^(on|הפעל|הכל)$/i.test(arg);
+              if (/^(הכל|all)$/i.test(arg)) {
+                if (!isOwnerMsg(msg, remoteJid)) {
+                  await sock.sendMessage(remoteJid, { text: '⛔ הפעלה לכולן — לבעלים בלבד.' });
+                  return;
+                }
+                setGreetingGlobal(on);
+                await sock.sendMessage(remoteJid, { text: on ? '⏰ ברכות הופעלו לכל הקבוצות ✅' : '⏰ ברכות כובו לכל הקבוצות.' });
+                return;
+              }
+              if (isGroup && !(await needAdmin())) return;
+              const now = setGreeting(remoteJid, on);
+              await sock.sendMessage(remoteJid, { text: now ? '⏰ ברכות לפי שעות הופעלו בקבוצה הזו ✅' : '⏰ הברכות כובו בקבוצה הזו.' });
+              return;
+            }
           }
 
           if (/^(טורניר|tournament)$/i.test(text)) {
