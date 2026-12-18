@@ -115,7 +115,7 @@ export function backfillFromStore() {
 const jit_isGroup = (jid) => String(jid || '').endsWith('@g.us');
 
 /** רשימה מסודרת לתצוגה בפאנל. */
-export function listLinks({ q = '', limit = 500 } = {}) {
+export function listLinks({ q = '', limit = 500, only = '' } = {}) {
   const db = load();
   const names = groupNames();
   const needle = String(q || '').trim().toLowerCase();
@@ -123,12 +123,19 @@ export function listLinks({ q = '', limit = 500 } = {}) {
     ...l,
     fromName: names[l.fromJid] || l.fromName || l.fromJid,
   }));
-  const filtered = needle
+  let filtered = needle
     ? rows.filter((r) => `${r.code} ${r.url} ${r.fromName} ${r.sender}`.toLowerCase().includes(needle))
     : rows;
-  filtered.sort((a, b) => (b.lastAt || b.at || 0) - (a.lastAt || a.at || 0));
+  if (only === 'valid') filtered = filtered.filter((r) => r.valid === true);
+  else if (only === 'dead') filtered = filtered.filter((r) => r.valid === false);
+  else if (only === 'unknown') filtered = filtered.filter((r) => r.valid === undefined);
+  const rank = (r) => (r.valid === true ? 0 : r.valid === false ? 2 : 1);
+  filtered.sort((a, b) => (rank(a) - rank(b)) || ((b.lastAt || b.at || 0) - (a.lastAt || a.at || 0)));
   return {
     total: rows.length,
+    valid: rows.filter((r) => r.valid === true).length,
+    dead: rows.filter((r) => r.valid === false).length,
+    unknown: rows.filter((r) => r.valid === undefined).length,
     shown: Math.min(filtered.length, limit),
     links: filtered.slice(0, limit),
   };
@@ -136,4 +143,108 @@ export function listLinks({ q = '', limit = 500 } = {}) {
 
 export function linksCount() {
   return Object.keys(load().links).length;
+}
+
+/** מאמת קישורים מול וואטסאפ: שם קבוצה, מספר משתתפים ותוקף. */
+export async function validateLinks(sock, { limit = 30, onlyUnknown = true } = {}) {
+  const db = load();
+  const codes = Object.values(db.links)
+    .filter((l) => (onlyUnknown ? l.valid === undefined : true))
+    .map((l) => l.code)
+    .slice(0, limit);
+  let ok = 0;
+  let bad = 0;
+  for (const code of codes) {
+    try {
+      const info = await sock.groupGetInviteInfo(code);
+      const rec = db.links[code];
+      if (rec) {
+        rec.valid = !!info?.id;
+        rec.subject = String(info?.subject || '').slice(0, 80);
+        rec.size = Number(info?.size || 0) || (Array.isArray(info?.participants) ? info.participants.length : 0);
+        rec.checkedAt = Date.now();
+        if (info?.id) ok++;
+        else bad++;
+      }
+    } catch {
+      const rec = db.links[code];
+      if (rec) { rec.valid = false; rec.checkedAt = Date.now(); }
+      bad++;
+    }
+    save();
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  return { checked: codes.length, ok, bad, remaining: Object.values(db.links).filter((l) => l.valid === undefined).length };
+}
+
+/* ================= 📇 קישורי ההזמנה של הקבוצות שלי ================= */
+
+function groupsStore() {
+  const db = load();
+  if (!db.groups || typeof db.groups !== 'object') db.groups = {};
+  return db.groups;
+}
+
+/**
+ * מסנכרן את קישור ההזמנה של כל קבוצה שהבוט חבר בה.
+ * דורש שהבוט יהיה מנהל בקבוצה (אחרת וואטסאפ לא נותן ליצור קישור).
+ */
+export async function syncGroupInvites(sock, jids = [], { limit = 12, refreshDays = 7 } = {}) {
+  const gs = groupsStore();
+  const now = Date.now();
+  // קבוצה בלי הרשאת מנהל מסומנת ליום — כדי שהסבב יתקדם לקבוצות הבאות ולא ייתקע
+  const fresh = (r) => {
+    if (!r) return false;
+    const age = now - (r.at || 0);
+    if (r.code) return age < refreshDays * 86400000;
+    return age < 86400000;
+  };
+  const todo = jids.filter((j) => !fresh(gs[j])).slice(0, limit);
+  let ok = 0;
+  let denied = 0;
+  for (const jid of todo) {
+    let code = '';
+    let subject = '';
+    let size = 0;
+    try {
+      code = await sock.groupInviteCode(jid);
+    } catch {
+      code = '';
+    }
+    try {
+      const meta = await sock.groupMetadata(jid);
+      subject = String(meta?.subject || '');
+      size = Array.isArray(meta?.participants) ? meta.participants.length : 0;
+    } catch {}
+    gs[jid] = {
+      jid,
+      code: code || '',
+      url: code ? `https://chat.whatsapp.com/${code}` : '',
+      subject,
+      size,
+      at: now,
+      ok: !!code,
+    };
+    if (code) ok++;
+    else denied++;
+    save();
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return { tried: todo.length, ok, denied, remaining: jids.filter((j) => !fresh(gs[j])).length };
+}
+
+export function listGroupInvites({ q = '', limit = 800 } = {}) {
+  const gs = groupsStore();
+  const names = groupNames();
+  const needle = String(q || '').trim().toLowerCase();
+  const rows = Object.values(gs)
+    .map((g) => ({ ...g, subject: g.subject || names[g.jid] || g.jid }))
+    .filter((g) => (needle ? `${g.subject} ${g.url} ${g.jid}`.toLowerCase().includes(needle) : true))
+    .sort((a, b) => (b.size || 0) - (a.size || 0));
+  return {
+    total: Object.keys(gs).length,
+    withLink: Object.values(gs).filter((g) => g.code).length,
+    shown: Math.min(rows.length, limit),
+    groups: rows.slice(0, limit),
+  };
 }
