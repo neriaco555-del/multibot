@@ -56,7 +56,13 @@ async function sendAll(sock, targets, makeContent, gapSec) {
   const failed = [];
   for (let i = 0; i < targets.length; i++) {
     try {
-      const r = await sock.sendMessage(targets[i], makeContent());
+      const c = makeContent();
+      // 🚫 פרסום לא מתייג אף אחד — מסירים תיוגים והקשר ציטוט
+      if (c && typeof c === 'object') {
+        delete c.mentions;
+        delete c.contextInfo;
+      }
+      const r = await sock.sendMessage(targets[i], c);
       if (r?.key?.id) { sentIds.add(r.key.id); if (sentIds.size > 300) sentIds.delete(sentIds.values().next().value); }
       sent++;
     } catch (e) { failed.push(targets[i]); }

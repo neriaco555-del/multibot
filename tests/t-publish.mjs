@@ -32,4 +32,6 @@ setPublishEnabled(true);
 if (!removeTarget(G1).ok) fail('הסרת יעד נכשלה');
 if (targetList().length !== 1) fail('אורך הרשימה אחרי הסרה שגוי');
 
-console.log('✅ פרסום: יעדים (הוספה/הסרה/כפילות), טקסט, מדיה והשבתה — תקין');
+const anyTagged = sent.some((m) => (m.content.mentions && m.content.mentions.length) || m.content.contextInfo);
+if (anyTagged) fail('פרסום יצא עם תיוגים');
+console.log('✅ פרסום: יעדים (הוספה/הסרה/כפילות), טקסט, מדיה, השבתה ובלי תיוגים — תקין');

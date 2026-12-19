@@ -154,12 +154,14 @@ const server = http.createServer(async (req, res) => {
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const dt = (t) => (t ? new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
     const mineRows = mine.groups.map((g) => `<tr><td>${esc(g.subject)}</td><td class="muted">${Number(g.size || 0)}</td>` +
-      `<td>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url)}</a>` : '<span class="muted">אין הרשאת מנהל</span>'}</td></tr>`).join('');
+      `<td>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url)}</a>` : '<span class="muted">אין הרשאת מנהל</span>'}</td>` +
+      `<td>${g.code ? `<button class="joinbtn" data-code="${esc(g.code)}">הצטרף ופרסם</button>` : ''}</td></tr>`).join('');
     const sharedRows = shared.links.map((l) => {
       const status = l.valid === true ? '✅' : l.valid === false ? '❌' : '⏳';
       return `<tr><td>${status} <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></td>` +
         `<td>${esc(l.subject || l.fromName || l.fromJid || '—')}${l.size ? ` <span class="muted">(${Number(l.size)})</span>` : ''}</td>` +
-        `<td>${esc(l.sender || '')}</td><td class="muted">${esc(dt(l.lastAt || l.at))}</td></tr>`;
+        `<td>${esc(l.sender || '')}</td><td class="muted">${esc(dt(l.lastAt || l.at))}</td>` +
+        `<td><button class="joinbtn" data-code="${esc(l.code)}">הצטרף ופרסם</button></td></tr>`;
     }).join('');
     const chip = (key, label, count) => `<a class="chip${only === key ? ' on' : ''}" href="/links?token=__TOKEN__${q ? `&q=${encodeURIComponent(q)}` : ''}${key ? `&only=${key}` : ''}">${label}${count != null ? ` (${count})` : ''}</a>`;
     const html = `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">
@@ -182,22 +184,50 @@ table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:
 th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
 th{background:var(--head);font-weight:600;color:#cfe9e2}
 tr:last-child td{border-bottom:0}.muted{color:var(--muted);white-space:nowrap}
+.joinbtn{background:var(--head);color:#25d366;border:1px solid #0a332c;border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+.joinbtn:disabled{opacity:.6;cursor:default}
 </style></head><body><div class="wrap">
 <h1>🔗 קישורים</h1>
 <div class="sub">כל הקישורים של הקבוצות שהבוט נמצא בהן, וכל קישור קבוצה שנשלח בצ'אט.</div>
 <form method="get" action="/links"><input type="search" name="q" placeholder="חיפוש לפי שם קבוצה / קישור / שולח" value="${esc(q)}">
 <input type="hidden" name="token" value="__TOKEN__"><button type="submit">חיפוש</button></form>
 <h2>📇 קישורי ההזמנה של הקבוצות שלי — ${mine.withLink}/${mine.total}</h2>
-<table><thead><tr><th>קבוצה</th><th>חברים</th><th>קישור הזמנה</th></tr></thead>
-<tbody>${mineRows || '<tr><td colspan="3" class="muted">עוד לא נאספו — הבוט מסנכרן 8 קבוצות בדקה</td></tr>'}</tbody></table>
+<table><thead><tr><th>קבוצה</th><th>חברים</th><th>קישור הזמנה</th><th></th></tr></thead>
+<tbody>${mineRows || '<tr><td colspan="4" class="muted">עוד לא נאספו — הבוט מסנכרן 8 קבוצות בדקה</td></tr>'}</tbody></table>
 <h2>💬 קישורים שנשלחו בצ'אט — ${shared.total}</h2>
 <div class="chips">${chip('', 'הכל', shared.total)}${chip('valid', '✅ תקינים', shared.valid)}${chip('dead', '❌ פגי תוקף', shared.dead)}${chip('unknown', '⏳ לא נבדקו', shared.unknown)}</div>
-<table><thead><tr><th>קישור</th><th>קבוצה</th><th>שולח</th><th>מתי</th></tr></thead>
-<tbody>${sharedRows || '<tr><td colspan="4" class="muted">אין קישורים בסינון הזה</td></tr>'}</tbody></table>
+<table><thead><tr><th>קישור</th><th>קבוצה</th><th>שולח</th><th>מתי</th><th></th></tr></thead>
+<tbody>${sharedRows || '<tr><td colspan="5" class="muted">אין קישורים בסינון הזה</td></tr>'}</tbody></table>
 <p class="muted"><a href="/?token=__TOKEN__">→ חזרה לפאנל</a></p>
-</div></body></html>`;
+</div>
+<script>
+document.querySelectorAll('.joinbtn').forEach((b) => {
+  b.addEventListener('click', async () => {
+    const code = b.dataset.code;
+    if (!code) return;
+    b.disabled = true;
+    b.textContent = 'מצטרף…';
+    try {
+      const r = await fetch('/api/link-join?token=__TOKEN__', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const j = await r.json();
+      b.textContent = j.ok ? '✅ יתווסף בעוד דקה' : ('❌ ' + (j.error || 'שגיאה'));
+    } catch {
+      b.textContent = '❌ שגיאה';
+    }
+  });
+});
+</script>
+</body></html>`;
     return send(res, 200, html.replaceAll('__TOKEN__', TOKEN), 'text/html');
   }
+  if (url.pathname === '/api/link-join' && req.method === 'POST') {
+    const b = await readBody(req);
+    const code = String(b.code || '').trim();
+    if (!code) return send(res, 400, { ok: false, error: 'code' });
+    pushOp({ op: 'joinPublish', code, jid: `invite:${code}` });
+    return send(res, 200, { ok: true, note: 'מצטרף בתוך דקה ומוסיף ליעדי הפרסום' });
+  }
+
   if (url.pathname === '/api/links') {
     if (!auth(req, url)) return send(res, 401, { ok: false });
     try {

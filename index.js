@@ -2407,6 +2407,24 @@ function schedulerOps(sock) {
                 .catch(() => {});
               continue;
             }
+            if (op && op.op === 'joinPublish' && op.code) {
+              (async () => {
+                try {
+                  const jid = await sock.groupAcceptInvite(String(op.code));
+                  if (jid) {
+                    addTarget(jid);
+                    let subject = '';
+                    try { subject = (await sock.groupMetadata(jid))?.subject || ''; } catch {}
+                    console.log(`📣 הצטרפות לקבוצת פרסום: ${jid} (${subject})`);
+                    const ownerDm = `${OWNER_DIGITS}@s.whatsapp.net`;
+                    await sock.sendMessage(ownerDm, { text: `📣 הצטרפתי לקבוצת הפרסום *${subject || jid}* והיא נוספה ליעדים.` }).catch(() => {});
+                  }
+                } catch (e) {
+                  console.warn('joinPublish:', String(e?.message || e).slice(0, 120));
+                }
+              })();
+              continue;
+            }
             if (op && op.op === 'publishText') {
               publishText(sock, op.text).then((r) => console.log(`📣 panel publishText: ${r.ok ? 'ok' : r.error}`)).catch(() => {});
               continue;
