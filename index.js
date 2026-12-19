@@ -58,7 +58,7 @@ import { attachStatusAudience, startStatuses } from './statuses.js';
 import { handleStatusSignup } from './status-signup.js';
 import { startShorts, isShortsGroup } from './shorts.js';
 import { startTgBridge, forwardGroupToBots, connectTgBot, disconnectTgBot, listTgBots } from './tgbridge.js';
-import { publishFromGroup, publishText, isPublishGroup, isPublishContent, publishOwnerContent, addTarget, removeTarget, targetList, setPublishEnabled } from './publish.js';
+import { publishFromGroup, publishText, isPublishGroup, isPublishTarget, isPublishContent, publishOwnerContent, addTarget, removeTarget, targetList, setPublishEnabled } from './publish.js';
 import { gateSync, gateOnParticipants, gateIsMember, GATE_URL } from './gate.js';
 
 
@@ -3296,6 +3296,11 @@ async function start() {
         return Promise.resolve(undefined);
       }
     }
+    // 📣 קבוצת יעד לפרסום: שולחים בה אך ורק פרסומים — שום תגובה, ברכה או התראה
+    if (String(args[0] || '').endsWith('@g.us') && isPublishTarget(String(args[0])) && !isPublishContent(args[1])) {
+      console.log(`📣 חסום: הודעה לא-פרסומית בקבוצת פרסום ${args[0]}`);
+      return Promise.resolve(undefined);
+    }
     // 📺 קבוצת שורטים: רק וידאו (בלי שום טקסט)
     if (isShortsGroup(String(args[0] || ''))) {
       if (!args[1]?.video) { console.log('📺 חסום (קבוצת שורטים): לא וידאו'); return Promise.resolve(undefined); }
@@ -4005,6 +4010,9 @@ async function handleChatMessage(sock, botJid, msg) {
             console.warn('publish dm:', String(e?.message || e).slice(0, 120));
           }
         }
+
+        // 📣 קבוצת יעד לפרסום — הבוט לא מגיב לכלום, רק מפרסם כשהוא מתבקש
+        if (isGroup && isPublishTarget(remoteJid)) return;
 
         // 📇 קבוצת אנשי הקשר — מענה בלעדי: חיפוש לפי שם/מילה/מספר, עם או בלי !
         if (isGroup && contactsJid && remoteJid === contactsJid) {

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { addTarget, removeTarget, targetList, setPublishEnabled, publishOwnerContent } from '../publish.js';
+import { addTarget, removeTarget, targetList, setPublishEnabled, publishOwnerContent, isPublishTarget } from '../publish.js';
 
 const fail = (m) => { console.error('❌', m); process.exit(1); };
 const CFG = new URL('../tag-broadcast.json', import.meta.url);
@@ -32,6 +32,8 @@ setPublishEnabled(true);
 if (!removeTarget(G1).ok) fail('הסרת יעד נכשלה');
 if (targetList().length !== 1) fail('אורך הרשימה אחרי הסרה שגוי');
 
+if (!isPublishTarget(G2)) fail('זיהוי קבוצת יעד נכשל');
+if (isPublishTarget('120363000000000099@g.us')) fail('קבוצה לא-יעד זוהתה כיעד');
 const anyTagged = sent.some((m) => (m.content.mentions && m.content.mentions.length) || m.content.contextInfo);
 if (anyTagged) fail('פרסום יצא עם תיוגים');
 console.log('✅ פרסום: יעדים (הוספה/הסרה/כפילות), טקסט, מדיה, השבתה ובלי תיוגים — תקין');

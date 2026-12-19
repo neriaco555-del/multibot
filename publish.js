@@ -30,6 +30,9 @@ export function readCfg() {
 /** קבוצה שהבוט רשאי לכתוב בה בגלל הפרסום (מקור: דוח סיום; יעד: ההודעות עצמן) */
 export const isPublishGroup = (jid) => { const c = readCfg(); return c.sources.includes(jid) || c.targets.includes(jid); };
 
+/** קבוצת יעד לפרסום — בה הבוט שותק לחלוטין מלבד פרסומים. */
+export const isPublishTarget = (jid) => { try { return readCfg().targets.includes(String(jid || '')); } catch { return false; } };
+
 // תוכן שנוצר כאן — בלי להוסיף לו כותרות/פוטרים של הבוט
 const plain = new WeakSet();
 export const isPublishContent = (c) => !!c && typeof c === 'object' && plain.has(c);
