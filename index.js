@@ -22,7 +22,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 
 import { config, isGroupAllowed } from './config.js';
-import { chatAI } from './ai-chat.js';
+import { chatAI, CREATOR_Q, CREATOR_LINE as AI_CREATOR_LINE } from './ai-chat.js';
 import { generateImage } from './ai-image.js';
 import { searchYouTube, formatMediaResults, rankVideos } from './media-search.js';
 import { buildSongClip, fetchSongAssets } from './song-clip.js';
@@ -83,6 +83,7 @@ import { smartGuard, guardCommands } from './smartguard.js';
 import { sunoHasAuth, sunoGenerate, SUNO_SETUP_HELP } from './suno-mcp.js';
 
 const HELP_1 = `🤖 *${config.BOT_NAME} — מדריך מלא (חלק 1: AI ומדיה)*
+👑 *נבנה ופותח ע"י ${config.BOT_CREATOR}* · כל הזכויות שמורות
 
 כל הפקודות מתחילות ב-${config.BOT_PREFIX}. הבוט עונה רק לפקודות מפורשות — הוא לא מתערב בשיחות רגילות.
 כתוב פקודה *בלי תוכן* (למשל ${config.BOT_PREFIX}תמונה) להסבר נוסף.
@@ -3500,6 +3501,10 @@ async function start() {
     }
     if (connection === 'open') {
       console.log('✅ מחובר לוואטסאפ!');
+      try {
+        const _credit = `${String(config.BOT_NAME).replace(/\s*🤖\s*/g, ' ').trim()} 🤖 · נבנה ע"י ${config.BOT_CREATOR} 👑`;
+        Promise.resolve(sock.updateProfileStatus(_credit)).catch(() => {});
+      } catch {}
       writeBotStatus({
         state: 'connected',
         connected: true,
@@ -3844,6 +3849,15 @@ async function handleChatMessage(sock, botJid, msg) {
           handlePollVote({ sock, msg }).catch((e) => console.warn('poll vote:', String(e?.message || e).slice(0, 120)));
           return;
         }
+        // 👑 "מי יצר/בנה אותך" — תשובה קבועה, בלי מודל (שלא ימציא יוצר)
+        if (!msg.key.fromMe) {
+          const _ct = (getTextMessage(msg) || '').trim();
+          if (_ct && _ct.length <= 80 && CREATOR_Q.test(_ct)) {
+            await sock.sendMessage(msg.key.remoteJid, { text: AI_CREATOR_LINE }).catch(() => {});
+            return;
+          }
+        }
+
         // מדלגים על כל הודעות החשבון עצמו — חוץ מפקודות שליטה (כבה/הדלק/השתק/פתח).
         // מגיב רק לאנשים אחרים.
         if (msg.key.fromMe) {
@@ -6125,6 +6139,7 @@ async function handleChatMessage(sock, botJid, msg) {
             const uh = Math.floor(up / 3600), um = Math.floor((up % 3600) / 60);
             await sock.sendMessage(remoteJid, { text:
               `📊 *מערכת:*\n` +
+              `👑 יוצר: ${config.BOT_CREATOR}\n` +
               `⏱️ פעיל: ${uh} שע׳ ${um} דק׳\n` +
               `🧠 זיכרון: ${Math.round(mem.rss / 1048576)}MB\n` +
               `🟢 Node ${process.version}\n` +
@@ -7148,6 +7163,7 @@ async function handleChatMessage(sock, botJid, msg) {
               await sock.sendMessage(remoteJid, {
                 text: [
                   '🩺 *בדיקת מערכת*',
+                  `• יוצר: ${config.BOT_CREATOR} 👑`,
                   `• חיבור: ${activeSock?.user?.id ? 'מחובר ✅' : 'לא מחובר ❌'}`,
                   `• זמן ריצה: ${up} דקות · זיכרון: ${Math.round(used / (1024 ** 2))}MB בשימוש מתוך ${Math.round(mem / (1024 ** 3))}GB`,
                   `• דיסק: ${diskFree}`,

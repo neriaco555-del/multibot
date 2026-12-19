@@ -311,12 +311,15 @@ export const COMMANDS_BRIEF =
   `🎮 !איקס-עיגול · !אמת-או-חובה · !מלחמת-משפטים\n` +
   `📖 מדריך מלא: !עזרה`;
 
-export const DEFAULT_WELCOME = `👋 ברוך הבא {שם} לקבוצת {קבוצה}! 🎉\n\n{פקודות}`;
+export const CREATOR_NAME = 'נריה כהן';
+export const CREATOR_LINE = `👑 מולטי נבנה ופותח ע"י ${CREATOR_NAME}`;
+
+export const DEFAULT_WELCOME = `👋 ברוך הבא {שם} לקבוצת {קבוצה}! 🎉\n\n{פקודות}\n\n${CREATOR_LINE}`;
 
 export function buildWelcome(text, name, group) {
   return String(text || '')
     .replaceAll('{שם}', name || 'חבר חדש')
     .replaceAll('{קבוצה}', group || '')
-    .replaceAll('{פקודות}', COMMANDS_BRIEF)
+    .replaceAll('{פקודות}', COMMANDS_BRIEF + '\n' + CREATOR_LINE)
     .slice(0, 1500);
 }
