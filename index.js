@@ -3685,14 +3685,26 @@ async function start() {
       for (const u of updates || []) {
         const jid = u?.key?.remoteJid;
         if (!jid) continue;
-        const pollUpdates = u?.update?.pollUpdates || u?.update?.pollUpdateMessage ? [u.update] : [];
-        for (const pu of pollUpdates) {
-          const creationKey = pu?.pollUpdateMessageKey || pu?.pollCreationMessageKey || pu?.pollCreationMessage?.key;
-          const vote = pu?.vote || pu?.pollUpdateMessage?.vote;
-          if (!creationKey || !vote) continue;
+        const up = u?.update || {};
+        const items = [];
+        for (const p of up.pollUpdates || []) items.push(p);
+        if (up.pollUpdateMessage) items.push(up.pollUpdateMessage);
+        if (up.message?.pollUpdateMessage) items.push({ ...up.message.pollUpdateMessage, _wrapped: true });
+        if (!items.length) continue;
+        console.log(`🗳️ poll update ב-${jid} (${items.length})`);
+        for (const it of items) {
+          const creationKey = it.pollUpdateMessageKey || it.pollCreationMessageKey || it.pollCreationMessage?.key || up.key || u.key;
+          const vote = it.vote || it.pollUpdateMessage?.vote || (it._wrapped ? it.vote : undefined);
+          if (!creationKey?.id || !vote) { console.warn('poll update: חסר מפתח/הצבעה'); continue; }
           const pseudo = {
-            key: { remoteJid: jid, participant: u.key.participant || jid, id: u.key.id, fromMe: false },
-            message: { pollUpdateMessage: { pollCreationMessageKey: creationKey, vote } },
+            key: {
+              remoteJid: jid,
+              participant: u.key.participant || it.voterPn || it.senderJid || jid,
+              participantAlt: u.key.participantAlt || it.voterLid || undefined,
+              id: u.key.id,
+              fromMe: false,
+            },
+            message: { pollUpdateMessage: { pollCreationMessageKey: creationKey, vote, senderTimestampMs: it.senderTimestampMs } },
             pushName: u.pushName || '',
           };
           handlePollVote({ sock, msg: pseudo })

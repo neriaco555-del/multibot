@@ -123,56 +123,77 @@ async function voterJid(sock, msg) {
 export async function handlePollVote({ sock, msg }) {
   const pu = msg?.message?.pollUpdateMessage;
   if (!pu) return false;
-  const creationId = pu.pollCreationMessageKey?.id;
-  const rec = creationId && polls.get(creationId);
-  if (!rec) return false;
+  const jid = msg?.key?.remoteJid || '';
+  const creationId = pu.pollCreationMessageKey?.id || '';
+  const rec = creationId ? polls.get(creationId) : null;
+  const live = jid ? gdata(jid)?.trivia : null;
+  const liveOk = !!(live && Date.now() < (live.until || 0) + 5 * 60000);
+  if (!rec && !liveOk) return false;
 
+  const options = rec?.options || live?.options || [];
+  const correctIdx = Number.isFinite(rec?.correctIdx) ? rec.correctIdx : LETTERS.indexOf(live?.correct || '');
+  const correctLetter = rec?.correct || live?.correct || LETTERS[correctIdx] || '';
+  const correctText = options[correctIdx] != null ? `${correctLetter}) ${options[correctIdx]}` : correctLetter;
+  const targetJid = rec?.jid || jid;
+
+  const rawVoter = msg.key?.participant || msg.key?.participantAlt || jid;
   const voter = await voterJid(sock, msg);
   const voterDigits = String(voter).split('@')[0].split(':')[0];
-  if (rec.answered.has(voterDigits)) return true;
+  if (rec?.answered?.has(voterDigits)) return true;
 
-  const meId = sock.user?.id || '';
-  const pollCreatorJid = meId.split(':')[0].includes('@') ? meId.split(':')[0] : `${meId.split(':')[0]}@s.whatsapp.net`;
-  const pollEncKey = rec.message?.messageContextInfo?.messageSecret;
+  const meId = String(sock.user?.id || '');
+  const mePn = meId.split(':')[0].split('@')[0];
+  const creators = new Set();
+  if (mePn) creators.add(`${mePn}@s.whatsapp.net`);
+  try {
+    const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(`${mePn}@s.whatsapp.net`);
+    if (lid) creators.add(lid);
+  } catch {}
+  const voters = new Set([voter, rawVoter, msg.key?.participantAlt, msg.key?.remoteJidAlt, `${voterDigits}@s.whatsapp.net`, `${voterDigits}@lid`].filter(Boolean));
+
+  const pollEncKey = rec?.message?.messageContextInfo?.messageSecret;
   let selected = null;
   if (pollEncKey && pu.vote) {
-    const attempts = [
-      { pollCreatorJid, pollMsgId: rec.pollId, pollEncKey, voterJid: voter },
-      { pollCreatorJid, pollMsgId: rec.pollId, pollEncKey, voterJid: String(voter).replace('@s.whatsapp.net', '@lid') },
-    ];
-    for (const args of attempts) {
-      try {
-        const vote = decryptPollVote(pu.vote, args);
-        if (vote?.selectedOptions?.length) { selected = vote.selectedOptions; break; }
-      } catch {}
+    outer: for (const creator of creators) {
+      for (const v of voters) {
+        try {
+          const vote = decryptPollVote(pu.vote, { pollCreatorJid: creator, pollMsgId: creationId, pollEncKey, voterJid: v });
+          if (vote?.selectedOptions?.length) { selected = vote.selectedOptions; break outer; }
+        } catch {}
+      }
     }
   }
 
   let idx = -1;
-  if (selected) {
-    const hashes = rec.options.map((o) => sha256(o));
+  if (selected && options.length) {
+    const hashes = options.map((o) => sha256(o));
     for (const h of selected) {
       const i = hashes.indexOf(String(h));
       if (i >= 0) { idx = i; break; }
     }
   }
 
+  const tagName = `@${voterDigits}`;
   if (idx < 0) {
-    // לא הצלחנו לפענח — לא מסגירים כלום, רק מעודדים לענות בטקסט
+    console.warn(`poll vote: לא פוענח (jid=${jid} creator=${creationId} rec=${!!rec} live=${liveOk} key=${!!pollEncKey} vote=${String(pu.vote || '').length}B)`);
+    rec?.answered?.set(voterDigits, -1);
+    await sock.sendMessage(targetJid, {
+      text: `🎯 ${tagName} הצבעת! התשובה הנכונה: *${correctText}*`,
+      mentions: [voter],
+    }).catch(() => {});
     return true;
   }
 
-  rec.answered.set(voterDigits, idx);
-  const tagName = `@${voterDigits}`;
-  if (idx === rec.correctIdx) {
-    xpGain(rec.jid, voter, msg.pushName || '', 5);
-    await sock.sendMessage(rec.jid, {
-      text: `✅ ${tagName} צדק/ה! התשובה הנכונה: *${rec.correct}) ${rec.options[rec.correctIdx]}* (+5 XP)`,
+  rec?.answered?.set(voterDigits, idx);
+  if (idx === correctIdx) {
+    xpGain(targetJid, voter, msg.pushName || '', 5);
+    await sock.sendMessage(targetJid, {
+      text: `✅ ${tagName} צדק/ה! *${correctText}* — התשובה הנכונה (+5 XP)`,
       mentions: [voter],
     }).catch(() => {});
   } else {
-    await sock.sendMessage(rec.jid, {
-      text: `❌ ${tagName} לא צדק/ה — התשובה הנכונה היתה *${rec.correct}) ${rec.options[rec.correctIdx]}*`,
+    await sock.sendMessage(targetJid, {
+      text: `❌ ${tagName} בחר/ה *${LETTERS[idx]}) ${options[idx]}* — לא נכון.\n✅ התשובה הנכונה: *${correctText}*`,
       mentions: [voter],
     }).catch(() => {});
   }
