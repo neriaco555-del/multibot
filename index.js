@@ -66,7 +66,7 @@ import { normPhone } from './subs.js';
 import { normalizeNaturalCommand, aiUnderstand, aiChat, KNOWN_FIRST, parseSunoRequest } from './nlp.js';
 import { handleGroupTools, tickGroupTools, phishingEnabled, isSuspiciousLink } from './grouptools.js';
 import { handleWallet, xpGain, xpMessage } from './wallet.js';
-import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText, triviaCountdown } from './partygames.js';
+import { startTriviaPoll, handlePollVote, startHangman, hangmanGuess, hangmanActive, tableToWhatsAppText, triviaCountdown, expireTrivia } from './partygames.js';
 import { locksTick, handleLocks } from './locks.js';
 import { missionsText, claimMission, bumpMission } from './missions.js';
 import { startQuoteQuiz, quizAnswer, quizActive, addGroupEvent, rsvpEvent, eventsText, whoComing, saveLink, linksText, deleteLink, extractUrl } from './social.js';
@@ -2193,6 +2193,16 @@ async function linksValidateTick(sock) {
   }
 }
 
+/** ⏰ סגירת סקר טריוויה שזמנו עבר והכרזת התשובה הנכונה. */
+async function triviaExpireTick(sock) {
+  globalThis.__triviaJids = globalThis.__triviaJids || groupJids().filter((j) => j.endsWith('@g.us'));
+  for (const it of expireTrivia()) {
+    try {
+      await sock.sendMessage(it.jid, { text: `⏰ הזמן נגמר! התשובה הנכונה: *${it.correct}*` });
+    } catch {}
+  }
+}
+
 /** ⏳ תזכורות זמן לסקר טריוויה פעיל. */
 async function triviaTick(sock) {
   for (const jid of groupJids()) {
@@ -2502,6 +2512,7 @@ async function schedulerTick() {
     tournamentTick(sock).catch((e) => console.warn('tournament tick:', String(e?.message || e).slice(0, 100)));
     weeklyTick(sock).catch((e) => console.warn('weekly tick:', String(e?.message || e).slice(0, 100)));
     triviaTick(sock).catch(() => {});
+    triviaExpireTick(sock).catch(() => {});
     linksValidateTick(sock).catch(() => {});
     groupInvitesTick(sock).catch(() => {});
     greetingsTick(sock, Object.keys(knownGroupsNow()).filter((j) => j.endsWith('@g.us'))).catch(() => {});
@@ -3663,6 +3674,32 @@ async function start() {
       }
     } catch {}
   });
+  // 🗳️ הצבעות בסקרים מגיעות בחלק מהגרסאות כ-messages.update — מטפלים גם שם
+  sock.ev.on('messages.update', (updates) => {
+    try {
+      for (const u of updates || []) {
+        const jid = u?.key?.remoteJid;
+        if (!jid) continue;
+        const pollUpdates = u?.update?.pollUpdates || u?.update?.pollUpdateMessage ? [u.update] : [];
+        for (const pu of pollUpdates) {
+          const creationKey = pu?.pollUpdateMessageKey || pu?.pollCreationMessageKey || pu?.pollCreationMessage?.key;
+          const vote = pu?.vote || pu?.pollUpdateMessage?.vote;
+          if (!creationKey || !vote) continue;
+          const pseudo = {
+            key: { remoteJid: jid, participant: u.key.participant || jid, id: u.key.id, fromMe: false },
+            message: { pollUpdateMessage: { pollCreationMessageKey: creationKey, vote } },
+            pushName: u.pushName || '',
+          };
+          handlePollVote({ sock, msg: pseudo })
+            .then((ok) => { if (ok) console.log(`🗳️ הצבעה נרשמה ב-${jid}`); })
+            .catch((e) => console.warn('poll vote (update):', String(e?.message || e).slice(0, 120)));
+        }
+      }
+    } catch (e) {
+      console.warn('messages.update:', String(e?.message || e).slice(0, 120));
+    }
+  });
+
   sock.ev.on('message-receipt.update', (updates) => {
     try {
       for (const u of updates || []) {

@@ -417,3 +417,19 @@ export function tableToWhatsAppText({ title, headers = [], rows = [] }, maxInner
   out.push(bot);
   return `${headLine}\n\`\`\`\n${out.join('\n')}\n\`\`\``;
 }
+
+/** סגירת סקרי טריוויה שזמנם עבר — מחזיר רשימת {jid, correct}. */
+export function expireTrivia() {
+  const out = [];
+  const s = (() => { try { return gdata; } catch { return null; } })();
+  for (const jid of (globalThis.__triviaJids || [])) {
+    const gd = gdata(jid);
+    const tr = gd.trivia;
+    if (tr && tr.until && Date.now() >= tr.until) {
+      out.push({ jid, correct: tr.correct, question: tr.question });
+      gd.trivia = null;
+      saveStore();
+    }
+  }
+  return out;
+}
